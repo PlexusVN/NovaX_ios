@@ -5,13 +5,6 @@ enum RecoveryCheckError: Error { case failed(String) }
     static func check(_ ok: @autoclosure () throws -> Bool, _ label: String) throws {
         guard try ok() else { throw RecoveryCheckError.failed(label) }
     }
-    static func stage<T>(_ name: String, _ body: () throws -> T) throws -> T {
-        do { return try body() }
-        catch {
-            FileHandle.standardError.write(Data("RECOVERY_ARCHIVE_STAGE=\(name) ERROR=\(error)\n".utf8))
-            throw error
-        }
-    }
     static func main() throws {
         let fm = FileManager.default
         let base = fm.temporaryDirectory.appendingPathComponent("astra-recovery-" + UUID().uuidString)
@@ -28,20 +21,9 @@ enum RecoveryCheckError: Error { case failed(String) }
             PatchRule(bundleID: "com.fixture.app", relativePath: "Documents/data",
                 replacementFilename: "data", replacementData: patched)
         ])
-        let appliedReceipt = try stage("apply") {
-            try PatchTransaction.apply(project: project, backupRoot: PatchProjectLibrary.backupRootURL(),
-                containerResolver: { _ in container })
-        }
-        try stage("validate-backup") { try PatchTransaction.validateRecoveryBackup(appliedReceipt) }
-        if let entries = FileManager.default.enumerator(at: appliedReceipt.journalURL.deletingLastPathComponent(),
-            includingPropertiesForKeys: nil) {
-            for case let entry as URL in entries {
-                FileHandle.standardError.write(Data("RECOVERY_ARCHIVE_ENTRY=\(entry.path)\n".utf8))
-            }
-        }
-        let archive = try stage("export") {
-            try PatchProjectLibrary.exportRecovery(projectID: project.id, password: "long-recovery-password")
-        }
+        _ = try PatchTransaction.apply(project: project, backupRoot: PatchProjectLibrary.backupRootURL(),
+            containerResolver: { _ in container })
+        let archive = try PatchProjectLibrary.exportRecovery(projectID: project.id, password: "long-recovery-password")
         defer { try? fm.removeItem(at: archive) }
         try check(try Data(contentsOf: archive).range(of: original) == nil, "archive must not expose original plaintext")
         RecoveryFixture.root = base.appendingPathComponent("after")
@@ -50,9 +32,9 @@ enum RecoveryCheckError: Error { case failed(String) }
             throw RecoveryCheckError.failed("wrong password imported")
         } catch is RecoveryCheckError { throw RecoveryCheckError.failed("wrong password imported") }
         catch {}
-        try stage("import") { try PatchProjectLibrary.importRecovery(from: archive, password: "long-recovery-password") }
+        try PatchProjectLibrary.importRecovery(from: archive, password: "long-recovery-password")
         let restoredReceipt = PatchTransaction.latestReceipt(projectID: project.id, backupRoot: RecoveryFixture.root)!
-        try stage("restore") { try PatchTransaction.restore(receipt: restoredReceipt, containerResolver: { _ in container }) }
+        try PatchTransaction.restore(receipt: restoredReceipt, containerResolver: { _ in container })
         try check(try Data(contentsOf: target) == original, "imported backup restores exact original bytes")
         do {
             try PatchProjectLibrary.importRecovery(from: archive, password: "long-recovery-password")

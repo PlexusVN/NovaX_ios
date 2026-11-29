@@ -105,6 +105,9 @@ enum PatchProjectLibrary {
         var files: [String: Data] = [:]
         var total = 0
         let transactionDirectory = receipt.journalURL.deletingLastPathComponent()
+        // On macOS /var resolves to /private/var during enumeration. Compare
+        // canonical paths before deriving a relative backup path.
+        let canonicalRoot = root.resolvingSymlinksInPath().standardizedFileURL.path
         guard let enumerator = FileManager.default.enumerator(at: transactionDirectory,
             includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey],
             options: [.skipsHiddenFiles]) else {
@@ -114,7 +117,9 @@ enum PatchProjectLibrary {
             let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
             guard values.isSymbolicLink != true else { throw PatchEngineStateError.invalidRecord }
             guard values.isRegularFile == true else { continue }
-            let relative = String(url.path.dropFirst(root.path.count + 1))
+            let canonicalFile = url.resolvingSymlinksInPath().standardizedFileURL.path
+            guard canonicalFile.hasPrefix(canonicalRoot + "/") else { throw PatchEngineStateError.invalidRecord }
+            let relative = String(canonicalFile.dropFirst(canonicalRoot.count + 1))
             guard recoveryPathAllowed(relative, projectID: projectID) else { throw PatchEngineStateError.invalidRecord }
             total += values.fileSize ?? maximumRecoveryBytes
             guard total <= maximumRecoveryBytes, files.count < 4096 else { throw PatchEngineStateError.invalidRecord }
