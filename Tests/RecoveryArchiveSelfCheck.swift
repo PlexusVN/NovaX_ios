@@ -7,7 +7,10 @@ enum RecoveryCheckError: Error { case failed(String) }
     }
     static func stage<T>(_ name: String, _ body: () throws -> T) throws -> T {
         do { return try body() }
-        catch { print("RECOVERY_ARCHIVE_STAGE=\(name) ERROR=\(error)"); throw error }
+        catch {
+            FileHandle.standardError.write(Data("RECOVERY_ARCHIVE_STAGE=\(name) ERROR=\(error)\n".utf8))
+            throw error
+        }
     }
     static func main() throws {
         let fm = FileManager.default
