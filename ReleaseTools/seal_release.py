@@ -26,8 +26,8 @@ def main():
     p.add_argument('--ipa',type=Path,required=True);p.add_argument('--private-key',type=Path,required=True)
     p.add_argument('--registry',type=Path,required=True)
     p.add_argument('--retire-release', action='append', default=[])
-    p.add_argument('--key-id',default='astra-rsa-2026-01')
-    p.add_argument('--expected-fingerprint',default='b7ea531c327235ad0463df5d9e5bc8bcc13f34230d9cee9beba452c296294cb8')
+    p.add_argument('--key-id',default='astra-rsa-2026-11-29')
+    p.add_argument('--expected-fingerprint',default='857ebd78fbb7c9237582f117ca30c946088044f452d2ecb40416b32d728b56e2')
     a=p.parse_args();ipa=a.ipa.resolve();registry=a.registry.resolve()
     if not ipa.is_file() or not a.private_key.is_file():raise ValueError('release_inputs_missing')
     previous=json.loads(registry.read_text(encoding='utf-8'))['releases']if registry.exists()else[]
