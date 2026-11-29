@@ -28,9 +28,16 @@ enum RecoveryCheckError: Error { case failed(String) }
             PatchRule(bundleID: "com.fixture.app", relativePath: "Documents/data",
                 replacementFilename: "data", replacementData: patched)
         ])
-        _ = try stage("apply") {
+        let appliedReceipt = try stage("apply") {
             try PatchTransaction.apply(project: project, backupRoot: PatchProjectLibrary.backupRootURL(),
                 containerResolver: { _ in container })
+        }
+        try stage("validate-backup") { try PatchTransaction.validateRecoveryBackup(appliedReceipt) }
+        if let entries = FileManager.default.enumerator(at: appliedReceipt.journalURL.deletingLastPathComponent(),
+            includingPropertiesForKeys: nil) {
+            for case let entry as URL in entries {
+                FileHandle.standardError.write(Data("RECOVERY_ARCHIVE_ENTRY=\(entry.path)\n".utf8))
+            }
         }
         let archive = try stage("export") {
             try PatchProjectLibrary.exportRecovery(projectID: project.id, password: "long-recovery-password")
