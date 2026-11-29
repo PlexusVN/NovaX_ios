@@ -145,6 +145,7 @@ struct ContainerScanProgressView: View {
 
 struct IOS27PreparationView: View {
     @ObservedObject var preparation: IOS27ContainerPreparation
+    @ObservedObject var auth: AuthManager
     @ObservedObject private var progress = ContainerScanProgress.shared
     @State private var copiedError = false
 
@@ -230,7 +231,7 @@ struct IOS27PreparationView: View {
             guard let failure, !failure.isEmpty else { return }
             let fullLog = "Astra · Chuẩn bị \(platformLabel)\n\(failure)\n\n\(progress.shareText)"
             ClientErrorReporter.shared.report(
-                key: nil,
+                key: auth.licenseKey,
                 action: "Chuẩn bị \(platformLabel)",
                 message: failure,
                 fullLog: fullLog

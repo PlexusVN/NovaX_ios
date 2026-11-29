@@ -1,4 +1,7 @@
 import Foundation
+import CryptoKit
+import CommonCrypto
+import Security
 
 struct PatchLibraryItem: Identifiable {
     let summary: PatchPackageSummary
@@ -55,6 +58,157 @@ enum PatchProjectLibrary {
             .appendingPathComponent("Backups", isDirectory: true)
         try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
         return root
+    }
+
+    private struct RecoveryPayload: Codable {
+        let schema: Int
+        let projectID: UUID
+        let files: [String: Data]
+    }
+    private struct RecoveryEnvelope: Codable {
+        let schema: Int
+        let salt: Data
+        let ciphertext: Data
+    }
+    private static let maximumRecoveryBytes = 128 * 1_024 * 1_024
+
+    private static func recoveryKey(password: String, salt: Data) throws -> SymmetricKey {
+        let passwordBytes = Array(password.utf8)
+        guard passwordBytes.count >= 10, passwordBytes.count <= 1024, salt.count == 32 else {
+            throw PatchPackageError.invalidProject
+        }
+        var key = Data(count: 32)
+        let status = key.withUnsafeMutableBytes { keyBytes in
+            salt.withUnsafeBytes { saltBytes in
+                passwordBytes.withUnsafeBufferPointer { passwordBuffer in
+                    CCKeyDerivationPBKDF(CCPBKDFAlgorithm(kCCPBKDF2),
+                        UnsafeRawPointer(passwordBuffer.baseAddress!).assumingMemoryBound(to: Int8.self),
+                        passwordBytes.count, saltBytes.bindMemory(to: UInt8.self).baseAddress!, salt.count,
+                        CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256), 210_000,
+                        keyBytes.bindMemory(to: UInt8.self).baseAddress!, 32)
+                }
+            }
+        }
+        guard status == kCCSuccess else { throw PatchPackageError.invalidProject }
+        defer { key.resetBytes(in: 0..<key.count) }
+        return SymmetricKey(data: key)
+    }
+
+    /// A portable backup contains original bytes and journals only. The archive
+    /// is password encrypted and must be saved outside Astra before uninstalling.
+    static func exportRecovery(projectID: UUID, password: String) throws -> URL {
+        let root = try backupRootURL()
+        guard let receipt = PatchTransaction.latestReceipt(projectID: projectID, backupRoot: root) else {
+            throw PatchEngineStateError.airLiftNoBackup
+        }
+        try PatchTransaction.validateRecoveryBackup(receipt)
+        var files: [String: Data] = [:]
+        var total = 0
+        let transactionDirectory = receipt.journalURL.deletingLastPathComponent()
+        guard let enumerator = FileManager.default.enumerator(at: transactionDirectory,
+            includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey],
+            options: [.skipsHiddenFiles]) else {
+            throw PatchEngineStateError.invalidRecord
+        }
+        for case let url as URL in enumerator {
+            let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+            guard values.isSymbolicLink != true else { throw PatchEngineStateError.invalidRecord }
+            guard values.isRegularFile == true else { continue }
+            let relative = String(url.path.dropFirst(root.path.count + 1))
+            guard recoveryPathAllowed(relative, projectID: projectID) else { throw PatchEngineStateError.invalidRecord }
+            total += values.fileSize ?? maximumRecoveryBytes
+            guard total <= maximumRecoveryBytes, files.count < 4096 else { throw PatchEngineStateError.invalidRecord }
+            files[relative] = try Data(contentsOf: url)
+        }
+        for relative in [".engine-applications/\(projectID.uuidString).plist", ".catalog-recovery/\(projectID.uuidString).json"] {
+            let url = root.appendingPathComponent(relative)
+            if FileManager.default.fileExists(atPath: url.path) { files[relative] = try Data(contentsOf: url) }
+        }
+        let payload = try PropertyListEncoder().encode(RecoveryPayload(schema: 1, projectID: projectID, files: files))
+        var salt = Data(count: 32)
+        let status = salt.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, 32, $0.baseAddress!) }
+        guard status == errSecSuccess else { throw PatchEngineStateError.invalidRecord }
+        let key = try recoveryKey(password: password, salt: salt)
+        let sealed = try AES.GCM.seal(payload, using: key, authenticating: Data("astra-recovery-v1".utf8))
+        guard let ciphertext = sealed.combined else { throw PatchEngineStateError.invalidRecord }
+        let envelope = try PropertyListEncoder().encode(RecoveryEnvelope(schema: 1, salt: salt, ciphertext: ciphertext))
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Astra-Recovery-\(projectID.uuidString).astrabackup")
+        try envelope.write(to: url, options: [.atomic, .completeFileProtection])
+        return url
+    }
+
+    private static func recoveryPathAllowed(_ path: String, projectID: UUID) -> Bool {
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard !path.contains("\\"), !parts.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." }) else { return false }
+        if parts.count == 2 {
+            return parts == [".engine-applications", projectID.uuidString + ".plist"]
+                || parts == [".catalog-recovery", projectID.uuidString + ".json"]
+        }
+        guard parts.count == 3, parts[0] == projectID.uuidString,
+              UUID(uuidString: parts[1]) != nil else { return false }
+        if parts[2] == "journal.plist" { return true }
+        let name = (parts[2] as NSString).deletingPathExtension
+        let suffix = (parts[2] as NSString).pathExtension
+        return UUID(uuidString: name) != nil && ["original", "applied"].contains(suffix)
+    }
+
+    static func importRecovery(from url: URL, password: String) throws {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        guard values.isRegularFile == true, values.isSymbolicLink != true,
+              let size = values.fileSize, size <= maximumRecoveryBytes * 2 else { throw PatchEngineStateError.invalidRecord }
+        let envelope = try PropertyListDecoder().decode(RecoveryEnvelope.self, from: Data(contentsOf: url))
+        guard envelope.schema == 1 else { throw PatchEngineStateError.invalidRecord }
+        let key = try recoveryKey(password: password, salt: envelope.salt)
+        let plaintext = try AES.GCM.open(AES.GCM.SealedBox(combined: envelope.ciphertext), using: key,
+            authenticating: Data("astra-recovery-v1".utf8))
+        guard plaintext.count <= maximumRecoveryBytes * 2 else { throw PatchEngineStateError.invalidRecord }
+        let payload = try PropertyListDecoder().decode(RecoveryPayload.self, from: plaintext)
+        guard payload.schema == 1, !payload.files.isEmpty, payload.files.count <= 4098 else { throw PatchEngineStateError.invalidRecord }
+        let root = try backupRootURL()
+        let target = root.appendingPathComponent(payload.projectID.uuidString, isDirectory: true)
+        // Existing recovery history always wins. Import never overwrites it.
+        guard !FileManager.default.fileExists(atPath: target.path),
+              !FileManager.default.fileExists(atPath: root.appendingPathComponent(".engine-applications/\(payload.projectID.uuidString).plist").path) else {
+            throw PatchEngineStateError.recoveryRequired
+        }
+        let staging = root.appendingPathComponent(".recovery-import-" + UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: staging) }
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: false)
+        var total = 0
+        for (path, bytes) in payload.files {
+            total += bytes.count
+            guard total <= maximumRecoveryBytes, recoveryPathAllowed(path, projectID: payload.projectID) else {
+                throw PatchEngineStateError.invalidRecord
+            }
+            let file = staging.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try bytes.write(to: file, options: [.atomic, .completeFileProtection])
+        }
+        guard let receipt = PatchTransaction.latestReceipt(projectID: payload.projectID, backupRoot: staging) else {
+            throw PatchEngineStateError.invalidRecord
+        }
+        try PatchTransaction.validateRecoveryBackup(receipt)
+        _ = try PatchEngineApplicationStore(backupRoot: staging).read(payload.projectID)
+        var published: [URL] = []
+        do {
+            try FileManager.default.moveItem(at: staging.appendingPathComponent(payload.projectID.uuidString), to: target)
+            published.append(target)
+            for folder in [".engine-applications", ".catalog-recovery"] {
+                let suffix = folder == ".catalog-recovery" ? ".json" : ".plist"
+                let relative = folder + "/" + payload.projectID.uuidString + suffix
+                let source = staging.appendingPathComponent(relative)
+                guard FileManager.default.fileExists(atPath: source.path) else { continue }
+                let destination = root.appendingPathComponent(relative)
+                try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try FileManager.default.moveItem(at: source, to: destination)
+                published.append(destination)
+            }
+        } catch {
+            for file in published.reversed() { try? FileManager.default.removeItem(at: file) }
+            throw error
+        }
     }
 
     static func load(fileManager: FileManager = .default) -> [PatchLibraryItem] {

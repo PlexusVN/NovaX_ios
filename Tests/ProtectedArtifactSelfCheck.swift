@@ -123,6 +123,20 @@ struct ProtectedArtifactSelfCheck {
                 expectedGrantID: expectedGrant ?? grantID, now: at ?? date)
         }
         try require(try decrypt() == bytes(fixture["expectedPlaintextHex"] as! String), "golden ECDH/HKDF/GCM plaintext")
+        var deadlineReads = 0
+        do {
+            _ = try decoder.decrypt(signedManifest: manifest, signedGrant: grant, ciphertext: ciphertext,
+                recipientID: recipientID, sessionID: sessionID, requestNonce: nonce,
+                expectedArtifactID: artifactID, expectedGrantID: grantID,
+                verificationDate: {
+                    deadlineReads += 1
+                    return deadlineReads == 1 ? date
+                        : Date(timeIntervalSince1970: (grantBody["expiresAt"] as! NSNumber).doubleValue)
+                })
+            throw SelfCheckFailure.failed("grant expired during crypto was returned")
+        } catch ProtectedArtifactError.grantExpired {
+            try require(deadlineReads == 2, "deadline must be checked before and after crypto")
+        }
         let issuedDate = Date(timeIntervalSince1970: (grantBody["issuedAt"] as! NSNumber).doubleValue)
         let responseClock = ProtectedResponseTime(serverDate: issuedDate,
             requestStartedAt: 100, receivedAt: 100.2)!

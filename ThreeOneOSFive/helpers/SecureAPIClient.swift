@@ -93,7 +93,7 @@ enum SecureAPIEndpointPolicy {
 
         let exactPaths: Set<String> = [
             "/Nova-logo.png", "/api/verify", "/api/client/config",
-            "/api/client/guides", "/api/client/mod-items",
+            "/api/client/guides", "/api/client/mod-items", "/api/client/report-error",
             "/api/ff/categories", "/api/ff/patches", "/api/ff/sync",
             "/api/novax/login", "/api/novax/commands",
             "/api/security/report-crack", "/api/v2/security/report-crack",

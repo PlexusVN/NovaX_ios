@@ -70,6 +70,43 @@ import Foundation
         try await coordinator.applyPatchProject(success)
         let successful=try Fixture.store.read(success.id)!
         try check(successful.phase == .applied && successful.completedBatches==2,"success records all acknowledged batches")
+        let successfulFixtureRoot = Fixture.root
+        for revokeByNotification in [false, true] {
+            setup()
+            let interrupted = project(), authority = AuthManager()
+            let revision = authority.authenticationRevision
+            Fixture.onWrite = {
+                authority.authState = .idle
+                authority.authenticationRevision &+= 1
+                if revokeByNotification {
+                    NotificationCenter.default.post(name: Notification.Name("AstraAuthenticationInvalidated"), object: nil)
+                }
+            }
+            let operationID = try await PatchFilesystemGate.shared.acquire()
+            do {
+                try await coordinator.applyPatchProjectInOperation(interrupted, operationID: operationID,
+                    validateAuthorization: {
+                        guard authority.authState == .verified, authority.authenticationRevision == revision else {
+                            throw FeaturePatchError.notAuthenticated
+                        }
+                    })
+                throw FixtureError.failed("AirLift accepted late success after logout")
+            } catch is CancellationError {} catch FeaturePatchError.notAuthenticated {} catch is AirLiftError {}
+            await PatchFilesystemGate.shared.release(operationID)
+            try check(Fixture.writes == 1, "logout prevents later native batches")
+            try check(try Fixture.store.read(interrupted.id)?.phase == .recoveryRequired,
+                "logout after native dispatch retains partial recovery evidence")
+        }
+        setup()
+        let ledgerURL = Fixture.root.appendingPathComponent("ledger", isDirectory: true)
+        let durable = CatalogPatchApplicationRegistry(defaults: .standard, directory: ledgerURL)
+        let durableProject = UUID(), durableIdentity = "fixture-durable-" + UUID().uuidString
+        try durable.associateDurably(durableProject, with: durableIdentity)
+        UserDefaults.standard.removeObject(forKey: "patch_applied_" + durableIdentity + "_projectID")
+        try check(CatalogPatchApplicationRegistry(defaults: .standard, directory: ledgerURL)
+            .projectID(for: durableIdentity) == durableProject, "disk ledger survives preference loss")
+        durable.clear(durableIdentity)
+        Fixture.root = successfulFixtureRoot
         do { try PatchEngineApplicationStore.requireDirectRestore(record:successful,receiptID:nil,journal:nil,legacyAirLift:false);throw FixtureError.failed("AL invents originals") }
         catch PatchEngineStateError.airLiftNoBackup {}
         do { try Fixture.store.requireNoUnbackedOverlap(projectID:UUID(),targetKeys:successful.targetKeys);throw FixtureError.failed("new project overwrites AL baseline") }

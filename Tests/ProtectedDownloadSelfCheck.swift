@@ -208,7 +208,7 @@ struct ProtectedDownloadSelfCheck {
 
         resetBoundary()
         let clocked = makeHarness(signed, beforeContent: { service in
-            let receipt = ProcessInfo.processInfo.systemUptime
+            let receipt = ProtectedResponseTime.continuousTime
             service.lastResponseTime = ProtectedResponseTime(serverDate: Date(timeIntervalSince1970: 1000),
                 requestStartedAt: receipt - 0.5, receivedAt: receipt)
         })
@@ -217,6 +217,15 @@ struct ProtectedDownloadSelfCheck {
         try check(verificationTime >= 1001.5 && verificationTime < 1010,
                   "download did not forward the admitted response's conservative monotonic time")
         try check(clocked.requests.count == 2, "clock handling replayed a consumed grant")
+
+        resetBoundary()
+        let missingDate = makeHarness(signed, beforeContent: { $0.lastResponseTime = nil })
+        do {
+            _ = try await missingDate.run(expected)
+            throw DownloadCheckFailure.failed("missing pinned response Date was accepted")
+        } catch ProtectedArtifactError.trustedTimeUnavailable {}
+        try check(ProtectedArtifactDecoder.decryptCalls == 0,
+                  "missing trusted time must reject before crypto, never use grant issuedAt as now")
 
         print("[PASS] \(checks) production protected download transport, descriptor, identity and diagnostic checks")
     }

@@ -86,7 +86,8 @@ enum WorseQueryHelper {
     }
 }
 enum DirectPatchExecutor {
-    @MainActor static func run<T>(validation: @escaping @MainActor () throws -> Void,
+    @MainActor static func run<T>(requiresNetwork: Bool = true,
+                                  validation: @escaping @MainActor () throws -> Void,
                                   operation: () throws -> T) async throws -> T {
         try validation(); return try operation()
     }

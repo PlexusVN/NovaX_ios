@@ -44,6 +44,9 @@ private final class ResumeMemory {
         guard request.value(forHTTPHeaderField:"X-Astra-Response-Mode") == "tls-pinned-v1" else {
             throw ResumeCheckError.failed("client still requires RSA response mode")
         }
+        guard request.value(forHTTPHeaderField:"X-Astra-Client-Signing-Key") == AppSecurityConfiguration.signingKeyId else {
+            throw ResumeCheckError.failed("current signer upgrade hint missing")
+        }
         let body = try JSONSerialization.jsonObject(with:request.httpBody!) as! [String:Any]
         let payload: [String:Any]
         var status = 200

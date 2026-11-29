@@ -165,7 +165,7 @@ public final class DeviceIdentityService {
     }
     /// Partial Keychain loss is an existing identity, not first enrollment.
     /// Check before getOrCreateKey so missing material cannot be regenerated
-    /// in the old namespace without administrator-authorized recovery.
+    /// in the old namespace without server-authorized recovery.
     func hasRememberedIdentity() throws -> Bool {
         for base in Self.identityTags + ["server_license_key_id"] {
             if try readData(tag: storageTag(base)) != nil { return true }
@@ -222,15 +222,6 @@ public final class DeviceIdentityService {
             let submitted = InitialEnrollmentRecord(installationID: installationID,
                 licenseBinding: pending.licenseBinding, submitted: true)
             try saveData(JSONEncoder().encode(submitted), tag: storageTag("initial_enrollment_v1"))
-        }
-    }
-    public func resetIdentity() throws {
-        try locked {
-            for tag in Self.identityTags + ["server_license_key_id", "initial_enrollment_v1", "active_generation_v1"] {
-                try? removeData(tag: storageTag(tag))
-            }
-            signingKey = nil
-            agreementKey = nil
         }
     }
     private func storageTag(_ base: String) -> String {
@@ -395,7 +386,7 @@ public final class DeviceIdentityService {
                     return pending
                 }
             } catch {
-                // Caller must first verify a NEW administrator ticket. Only an
+                // Caller must first verify NEW server authorization. Only an
                 // unreadable candidate may be superseded; all archived data and
                 // the old pointer survive until the replacement is durable.
                 switch error {

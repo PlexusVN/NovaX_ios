@@ -34,12 +34,10 @@ enum ServerSignatureError: LocalizedError {
 public final class ServerSignatureVerifier {
     public static let shared = ServerSignatureVerifier()
 
-    // Public-only PKCS#1 DER from AUTH/server/keys/rsa_public.xml.
-    // SHA-256(DER): b7ea531c327235ad0463df5d9e5bc8bcc13f34230d9cee9beba452c296294cb8
-    // Deployment must use the corresponding persistent signing key and this kid.
-    // A replacement public key requires a reviewed application release.
+    // Current reviewed key only. The previously exposed signing key is not
+    // trusted by this release; it cannot be reintroduced through an API response.
     private static let embeddedPublicKeys: [String: String] = [
-        "astra-rsa-2026-01": "MIIBCgKCAQEA1SwdZU9s51D/5e+2ktR3IAergpRnQ9idTn2ENrUk2Hr7njStvyoPXeF/mVz+vwtXrMMF2gknnHhle7fAJE5X8So2gI4L2z20mZQB6qkXIEj2V/N7qEDRe1JvmZwmoWWg58KLmrnNfSIIYopUIRnF8zVEu8OhjBuDRHAIaNJ1Gdw9gNbHA2GIk4LAfX1KrlG6IM7qCEa7RlZJJODr8h5s8NoYAK6UKaHY/1wGWLKtQFaJX/PL01LLDR8pgbBwuflT8ze/XIh6rV4uTqFW6Mw7RXI5mEtrO95O8z9DUFkuPBxmAlMRGcp5Zg3BeDwBtdHZgm/Klg/wkb8SOVTc69pXWQIDAQAB"
+        AppSecurityConfiguration.signingKeyId: AppSecurityConfiguration.signingPublicKeyPKCS1Base64
     ]
     private let trustedPublicKeys: [String: Data]
 

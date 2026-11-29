@@ -114,6 +114,12 @@ struct PatchSyncResponse: Codable {
     }
 }
 
+struct CatalogRecoveryItem: Identifiable, Sendable {
+    let id: UUID
+    let name: String
+    let state: PatchApplicationState
+}
+
 struct PatchCategoriesResponse: Codable {
     let success: Bool
     let data: [PatchCategory]
@@ -418,7 +424,9 @@ final class FeaturePatchService: ObservableObject {
     }()
 
     private let defaults = UserDefaults.standard
-    private let catalogApplications = CatalogPatchApplicationRegistry(defaults: .standard)
+    private var catalogApplications: CatalogPatchApplicationRegistry {
+        CatalogPatchApplicationRegistry(defaults: .standard, directory: try? PatchProjectLibrary.backupRootURL())
+    }
     @Published private(set) var applicationRevision: UInt64 = 0
     private var catalogSyncRevision: UInt64 = 0
     private var catalogAuthenticationRevision: UInt64?
@@ -772,9 +780,7 @@ final class FeaturePatchService: ObservableObject {
             guard ExploitSupportPolicy.currentStorageMode != .unsupported else {
                 throw WorseQueryError.unsupportedOS(AppInfo.osBuild)
             }
-            let networkGeneration = try await NetworkAccessGate.shared.requireAllowed()
             try Task.checkCancellation()
-            try NetworkAccessGate.shared.validateGeneration(networkGeneration)
             guard auth.authState == .verified, auth.authenticationRevision == authRevision else { throw FeaturePatchError.notAuthenticated }
             let useAirLift = StorageEngineCoordinator.shared.isAirLiftActive
             let roots: [String: URL]?
@@ -789,11 +795,13 @@ final class FeaturePatchService: ObservableObject {
                 stage = .access
                 updatePatchOperation(.access)
                 try Task.checkCancellation()
-                try NetworkAccessGate.shared.validateGeneration(networkGeneration)
                 guard auth.authState == .verified, auth.authenticationRevision == authRevision else {
                     throw FeaturePatchError.notAuthenticated
                 }
             }
+            // Container discovery may be slow; acquire a fresh network lease
+            // only after it completes, immediately before admitting writes.
+            let networkGeneration = try await NetworkAccessGate.shared.requireAllowed()
             try await AppIntegrityRuntime.shared.requireAllowed(force:true)
             try Task.checkCancellation()
             try NetworkAccessGate.shared.validateGeneration(networkGeneration)
@@ -802,15 +810,21 @@ final class FeaturePatchService: ObservableObject {
             updatePatchOperation(.write)
             // Store the verified project association before writing so an app
             // interruption cannot leave a journal that the OFF switch ignores.
-            catalogApplications.associate(project.id, with: slug)
+            try catalogApplications.associateDurably(project.id, with: slug)
+            try retainRecoveryDescriptor(patch, projectID: project.id)
             if useAirLift {
-                try await StorageEngineCoordinator.shared.applyPatchProjectInOperation(project, operationID: operationID)
+                try await StorageEngineCoordinator.shared.applyPatchProjectInOperation(project, operationID: operationID,
+                    validateAuthorization: {
+                        guard auth.authState == .verified, auth.authenticationRevision == authRevision else {
+                            throw FeaturePatchError.notAuthenticated
+                        }
+                    })
             } else {
                 let receipt = DevicePatchService.latestReceipt(projectID: project.id)
                 if receipt != nil { catalogApplications.markRecoveryRequired(slug) }
                 let commitProject = project
                 try await DirectPatchExecutor.run(validation: {
-                    try? NetworkAccessGate.shared.validateGeneration(networkGeneration)
+                    try NetworkAccessGate.shared.validateGeneration(networkGeneration)
                     guard auth.authState == .verified, auth.authenticationRevision == authRevision else { throw FeaturePatchError.notAuthenticated }
                 }) {
                     if let receipt {
@@ -821,9 +835,9 @@ final class FeaturePatchService: ObservableObject {
                         _ = try IntegrityCommitBarrier.withCommit { try DevicePatchService.apply(project: commitProject, preparedContainers: roots) }
                     }
                 }
-                try NetworkAccessGate.shared.validateGeneration(networkGeneration)
                 guard auth.authState == .verified, auth.authenticationRevision == authRevision else { throw FeaturePatchError.notAuthenticated }
             }
+            guard auth.authState == .verified, auth.authenticationRevision == authRevision else { throw FeaturePatchError.notAuthenticated }
             catalogApplications.markApplied(slug)
             print("[FeaturePatch] protected patch applied successfully")
         } catch {
@@ -843,13 +857,15 @@ final class FeaturePatchService: ObservableObject {
 
     /// Keep the restore API strict. An explicit OFF request can instead retain
     /// recovery evidence and persist only the user's catalog toggle choice.
-    func disablePatch(_ patch: PatchItem, auth: AuthManager) async throws -> PatchDisableOutcome {
+    func disablePatch(_ patch: PatchItem, auth: AuthManager,
+                      allowChangedTargets: Bool = false) async throws -> PatchDisableOutcome {
         try await withCatalogOperation(patch) {
           try await withExclusivePatchOperation { operationID in
             guard auth.authState == .verified else { throw FeaturePatchError.notAuthenticated }
             let authRevision = auth.authenticationRevision
             do {
-                try await self.restorePatchInOperation(patch, auth: auth, operationID: operationID)
+                try await self.restorePatchInOperation(patch, auth: auth, operationID: operationID,
+                    allowChangedTargets: allowChangedTargets)
                 return .restored
             } catch {
                 try Task.checkCancellation()
@@ -903,7 +919,8 @@ final class FeaturePatchService: ObservableObject {
         }
     }
 
-    private func restorePatchInOperation(_ patch: PatchItem, auth: AuthManager, operationID: UUID) async throws {
+    private func restorePatchInOperation(_ patch: PatchItem, auth: AuthManager, operationID: UUID,
+                                         allowChangedTargets: Bool = false) async throws {
         try await PatchFilesystemGate.shared.validate(operationID)
         guard auth.authState == .verified else { throw FeaturePatchError.notAuthenticated }
         updatePatchOperation(.access)
@@ -930,32 +947,24 @@ final class FeaturePatchService: ObservableObject {
         guard !StorageEngineCoordinator.shared.isAirLiftActive else {
             throw PatchEngineStateError.restoreProviderUnavailable
         }
-        let networkGeneration = try? await NetworkAccessGate.shared.requireAllowed()
+        // Restoring a verified local backup does not fetch protected content.
+        // Keep logout/license-change revocation, but allow recovery offline.
         try Task.checkCancellation()
-        if let networkGeneration {
-            try? NetworkAccessGate.shared.validateGeneration(networkGeneration)
-        }
         guard auth.authState == .verified, auth.authenticationRevision == authRevision else { throw FeaturePatchError.notAuthenticated }
         if let receipt {
             try await AppIntegrityRuntime.shared.requireAllowed(force:true)
             updatePatchOperation(.target)
             let roots = try await DevicePatchService.prepareContainers(receipt: receipt)
             try Task.checkCancellation()
-            if let networkGeneration {
-                try? NetworkAccessGate.shared.validateGeneration(networkGeneration)
-            }
             guard auth.authState == .verified, auth.authenticationRevision == authRevision else {
                 throw FeaturePatchError.notAuthenticated
             }
             updatePatchOperation(.restore)
-            try await DirectPatchExecutor.run(validation: {
-                if let networkGeneration {
-                    try? NetworkAccessGate.shared.validateGeneration(networkGeneration)
-                }
+            try await DirectPatchExecutor.run(requiresNetwork: false, validation: {
                 guard auth.authState == .verified, auth.authenticationRevision == authRevision else { throw FeaturePatchError.notAuthenticated }
             }) {
                 try IntegrityCommitBarrier.withCommit {
-                    try DevicePatchService.restore(receipt: receipt, allowChangedTargets: true, preparedContainers: roots)
+                    try DevicePatchService.restore(receipt: receipt, allowChangedTargets: allowChangedTargets, preparedContainers: roots)
                 }
             }
         } else if DevicePatchService.recordedApplicationState(projectID: validProjectID) != .off {
@@ -972,6 +981,75 @@ final class FeaturePatchService: ObservableObject {
 
     func isPatchApplied(_ patch: PatchItem) -> Bool {
         patchApplicationState(patch).requiresRestore
+    }
+
+    private func retainRecoveryDescriptor(_ patch: PatchItem, projectID: UUID) throws {
+        let root = try PatchProjectLibrary.backupRootURL().appendingPathComponent(".catalog-recovery", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try JSONEncoder().encode(patch).write(to: root.appendingPathComponent(projectID.uuidString + ".json"),
+            options: [.atomic, .completeFileProtection])
+    }
+
+    /// Disk journals own recovery even after a catalog item is hidden, retargeted
+    /// or its preference association disappears. This never authorizes a new ON.
+    var recoveryItems: [CatalogRecoveryItem] {
+        _ = applicationRevision
+        guard let root = try? PatchProjectLibrary.backupRootURL(),
+              let urls = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else { return [] }
+        var ids = Set(urls.compactMap { UUID(uuidString: $0.lastPathComponent) })
+        if let records = try? FileManager.default.contentsOfDirectory(at: root.appendingPathComponent(".engine-applications"), includingPropertiesForKeys: nil) {
+            ids.formUnion(records.compactMap { UUID(uuidString: $0.deletingPathExtension().lastPathComponent) })
+        }
+        return ids.compactMap { id in
+            guard let state = StorageEngineCoordinator.shared.projectApplicationState(id), state.requiresRestore else { return nil }
+            let descriptor = root.appendingPathComponent(".catalog-recovery/" + id.uuidString + ".json")
+            let patch = (try? Data(contentsOf: descriptor)).flatMap { try? JSONDecoder().decode(PatchItem.self, from: $0) }
+            return CatalogRecoveryItem(id: id, name: patch?.name ?? "Bản sao lưu \(id.uuidString.prefix(8))", state: state)
+        }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    func restoreRecoveryItem(_ item: CatalogRecoveryItem, auth: AuthManager,
+                             allowChangedTargets: Bool = false) async throws {
+        try await withExclusivePatchOperation { operationID in
+            guard auth.authState == .verified else { throw FeaturePatchError.notAuthenticated }
+            let revision = auth.authenticationRevision
+            let record = try StorageEngineCoordinator.shared.applicationStore().read(item.id)
+            let receipt = DevicePatchService.latestReceipt(projectID: item.id)
+            try PatchEngineApplicationStore.requireDirectRestore(record: record, receiptID: receipt?.id,
+                journal: DevicePatchService.recordedApplicationState(projectID: item.id),
+                legacyAirLift: self.defaults.bool(forKey: "airlift.applied.\(item.id.uuidString)"))
+            guard !StorageEngineCoordinator.shared.isAirLiftActive, let receipt else {
+                throw PatchEngineStateError.restoreProviderUnavailable
+            }
+            let roots = try await DevicePatchService.prepareContainers(receipt: receipt)
+            try await PatchFilesystemGate.shared.validate(operationID)
+            try await DirectPatchExecutor.run(requiresNetwork: false, validation: {
+                guard auth.authState == .verified, auth.authenticationRevision == revision else {
+                    throw FeaturePatchError.notAuthenticated
+                }
+            }) {
+                try DevicePatchService.restore(receipt: receipt, allowChangedTargets: allowChangedTargets,
+                    preparedContainers: roots)
+            }
+            self.applicationRevision &+= 1
+        }
+    }
+
+    func exportRecoveryItem(_ item: CatalogRecoveryItem, password: String) async throws -> URL {
+        try await withExclusivePatchOperation { _ in
+            try await Task.detached(priority: .userInitiated) {
+                try PatchProjectLibrary.exportRecovery(projectID: item.id, password: password)
+            }.value
+        }
+    }
+
+    func importRecovery(from url: URL, password: String) async throws {
+        try await withExclusivePatchOperation { _ in
+            try await Task.detached(priority: .userInitiated) {
+                try PatchProjectLibrary.importRecovery(from: url, password: password)
+            }.value
+            self.applicationRevision &+= 1
+        }
     }
 
     func patchApplicationState(_ patch: PatchItem) -> PatchApplicationState {
@@ -1482,6 +1560,8 @@ final class FeaturePatchService: ObservableObject {
 
     private func injectNativePatchInOperation(variant: GamePatchVariant, auth: AuthManager, operationID: UUID) async throws {
         try await PatchFilesystemGate.shared.validate(operationID)
+        guard auth.authState == .verified else { throw FeaturePatchError.notAuthenticated }
+        let authRevision = auth.authenticationRevision
         try await requireSecureControlNetwork()
         guard let release = nativeReleaseByVariant[variant] else {
             throw NovaXControlError.message("Chưa có cheat \(variant.shortTitle) đang phát hành")
@@ -1519,7 +1599,12 @@ final class FeaturePatchService: ObservableObject {
         }
 
         if StorageEngineCoordinator.shared.isAirLiftActive {
-            try await StorageEngineCoordinator.shared.applyPatchProjectInOperation(decoded.project, operationID: operationID)
+            try await StorageEngineCoordinator.shared.applyPatchProjectInOperation(decoded.project, operationID: operationID,
+                validateAuthorization: {
+                    guard auth.authState == .verified, auth.authenticationRevision == authRevision else {
+                        throw FeaturePatchError.notAuthenticated
+                    }
+                })
         } else {
             let revision = auth.authenticationRevision
             let roots = try await DevicePatchService.prepareContainers(bundleIDs: decoded.project.allBundleIdentifiers)
@@ -1533,6 +1618,7 @@ final class FeaturePatchService: ObservableObject {
                 try IntegrityCommitBarrier.withCommit { try DevicePatchService.apply(project: decoded.project, preparedContainers: roots) }
             }
         }
+        guard auth.authState == .verified, auth.authenticationRevision == authRevision else { throw FeaturePatchError.notAuthenticated }
         defaults.set(release.id, forKey: "native_patch_release_\(variant.rawValue)")
         defaults.set(decoded.project.id.uuidString, forKey: "native_patch_project_\(variant.rawValue)")
         nativeStatusMessage = "Đã kích hoạt cheat \(variant.shortTitle) v\(release.version)"
@@ -1735,6 +1821,11 @@ final class FeaturePatchService: ObservableObject {
         guard auth.authState == .verified, auth.authenticationRevision == authRevision else { throw FeaturePatchError.notAuthenticated }
         let downloaded = try await downloadCodePatchFile(variant: variant, kind: kind, auth: auth)
         defer { try? FileManager.default.removeItem(at: downloaded.temporaryURL) }
+        if defaults.bool(forKey: "codepatch_mod_written_\(variant.rawValue)"),
+           let previousName = defaults.string(forKey: "codepatch_file_name_\(variant.rawValue)"),
+           previousName != downloaded.fileName {
+            throw NovaXControlError.message("Tên file máy chủ không khớp dữ liệu đang bật. Astra giữ nguyên file hiện tại; cần bản khôi phục đúng tên và đúng phiên bản trước khi thay gói khác.")
+        }
         let destination = destinationDirectory.appendingPathComponent(downloaded.fileName)
         let fileData = try Data(contentsOf: downloaded.temporaryURL)
         guard auth.authState == .verified, auth.authenticationRevision == authRevision else { throw FeaturePatchError.notAuthenticated }
@@ -1744,13 +1835,19 @@ final class FeaturePatchService: ObservableObject {
         guard auth.authState == .verified, auth.authenticationRevision == authRevision else { throw FeaturePatchError.notAuthenticated }
         patchStepMessage = kind == .mod ? "Đang ghi dữ liệu vào game..." : "Đang khôi phục dữ liệu gốc..."
         do {
-            try await StorageEngineCoordinator.shared.writeFileInOperation(data: fileData, toPath: destination.path, operationID: operationID)
+            try await StorageEngineCoordinator.shared.writeFileInOperation(data: fileData, toPath: destination.path,
+                operationID: operationID, validateAuthorization: {
+                    guard auth.authState == .verified, auth.authenticationRevision == authRevision else {
+                        throw FeaturePatchError.notAuthenticated
+                    }
+                })
         } catch let error as AirLiftError {
             if error.requiresRePairing {
                 AirLiftGatekeeperManager.shared.triggerRePair(reason: error.localizedDescription)
             }
             throw NovaXControlError.message(error.localizedDescription)
         }
+        guard auth.authState == .verified, auth.authenticationRevision == authRevision else { throw FeaturePatchError.notAuthenticated }
         defaults.set(downloaded.fileName, forKey: "codepatch_file_name_\(variant.rawValue)")
         defaults.set(kind == .mod, forKey: "codepatch_mod_written_\(variant.rawValue)")
         defaults.set(Date().timeIntervalSince1970,

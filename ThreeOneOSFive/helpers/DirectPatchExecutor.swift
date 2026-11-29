@@ -33,11 +33,15 @@ enum DirectPatchExecutionContext {
 /// Native query, backup/write/verify and rollback never occupy MainActor.
 /// Revocation is checked before forward writes; rollback remains uninterrupted.
 enum DirectPatchExecutor {
-    static func run<T: Sendable>(validation: @escaping @MainActor @Sendable () throws -> Void,
+    static func run<T: Sendable>(requiresNetwork: Bool = true,
+                       validation: @escaping @MainActor @Sendable () throws -> Void,
                        operation: @escaping @Sendable () throws -> T) async throws -> T {
         let permit = DirectPatchPermit()
         let notifications = NotificationCenter.default
-        let observers = ["AstraNetworkAccessInvalidated", "AstraAuthenticationInvalidated"].map { name in
+        let names = requiresNetwork
+            ? ["AstraNetworkAccessInvalidated", "AstraAuthenticationInvalidated"]
+            : ["AstraAuthenticationInvalidated"]
+        let observers = names.map { name in
             notifications.addObserver(forName: Notification.Name(name), object: nil, queue: nil) { _ in permit.revoke() }
         }
         defer { observers.forEach { notifications.removeObserver($0) } }

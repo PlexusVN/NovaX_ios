@@ -20,6 +20,10 @@ prefix='''import Foundation
 import CryptoKit
 
 enum FeaturePatchError: Error { case notAuthenticated }
+final class RequestProofService {
+    static let shared = RequestProofService()
+    func advanceCounter(fromServerValue value: Any?) throws {}
+}
 @MainActor final class AuthManager {
     enum State: Equatable { case verified, idle }
     var authState: State = .verified

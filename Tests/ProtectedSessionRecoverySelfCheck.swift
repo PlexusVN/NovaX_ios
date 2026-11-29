@@ -73,7 +73,7 @@ private enum SessionCheckError: Error { case failed(String) }
             try await flow.run()
             try require(flow.opens==2 && flow.probes==0 && flow.replacements==0,"same-key retry succeeds: "+code)
         }
-        for code in ["device_already_enrolled","device_recovery_required","device_key_revoked","device_revoked"] {
+        for code in ["device_already_enrolled","device_recovery_required","device_key_revoked","device_revoked","device_enrollment_conflict","replay_detected"] {
             let denied=SessionRecoveryHarness();denied.failures=[ProtectedDownloadError.rejected(code)]
             do { try await denied.run();throw SessionCheckError.failed("missing ticket accepted") }
             catch ProtectedDownloadError.rejected("device_recovery_required") {}
@@ -91,8 +91,7 @@ private enum SessionCheckError: Error { case failed(String) }
             DeviceIdentityError.ambiguousIdentity,URLError(.timedOut),CancellationError(),ProtectedDownloadError.invalidResponse,
             ProtectedDownloadError.rejected("key_banned"),ProtectedDownloadError.rejected("key_revoked"),
             ProtectedDownloadError.rejected("key_expired"),ProtectedDownloadError.rejected("hwid_mismatch"),
-            ProtectedDownloadError.rejected("device_quarantined"),ProtectedDownloadError.rejected("license_policy_banned"),
-            ProtectedDownloadError.rejected("replay_detected")] {
+            ProtectedDownloadError.rejected("device_quarantined"),ProtectedDownloadError.rejected("license_policy_banned")] {
             let flow=SessionRecoveryHarness();flow.authorized=true;flow.failures=[error]
             do { try await flow.run();throw SessionCheckError.failed("ineligible failure ignored") }
             catch is SessionCheckError { throw SessionCheckError.failed("ineligible failure ignored") }

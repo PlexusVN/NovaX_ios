@@ -43,6 +43,10 @@ struct ProtectedResponseTimeSelfCheck {
         for invalid: String? in [nil, "", "not a date", String(repeating: "x", count: 65)] {
             try check(ProtectedResponseTime.httpDate(invalid) == nil, "invalid HTTP date accepted")
         }
+        let continuousStart = ProtectedResponseTime.continuousTime
+        Thread.sleep(forTimeInterval: 0.005)
+        try check(ProtectedResponseTime.continuousTime >= continuousStart,
+                  "continuous clock regressed")
         print("[PASS] \(checks) production trusted-response time checks; local clock independent, absolute expiry retained")
     }
 }

@@ -79,10 +79,16 @@ final class StorageEngineCoordinator: ObservableObject {
         }
     }
 
-    func writeFileInOperation(data: Data, toPath destinationPath: String, operationID: UUID) async throws {
+    func writeFileInOperation(data: Data, toPath destinationPath: String, operationID: UUID,
+        validateAuthorization: @escaping @MainActor @Sendable () throws -> Void = requirePatchTaskActive) async throws {
+        let authorization = PatchAuthorizationLease()
+        try authorization.check()
+        try validateAuthorization()
         try await PatchFilesystemGate.shared.validate(operationID)
         try await AppIntegrityRuntime.shared.requireAllowed(force:true)
         let networkGeneration = try await NetworkAccessGate.shared.requireAllowed()
+        try authorization.check()
+        try validateAuthorization()
         try Task.checkCancellation()
         try NetworkAccessGate.shared.validateGeneration(networkGeneration)
 
@@ -94,7 +100,11 @@ final class StorageEngineCoordinator: ObservableObject {
             guard WorseQueryHelper.isScopeSupported(for: destinationPath) else { throw WorseQueryError.invalidPath(destinationPath) }
             guard WorseQueryHelper.isAvailable else { throw WorseQueryError.appGroupUnavailable }
             log("storage: routing write via on-device WorseQuery provider for \(destinationPath)")
-            try await DirectPatchExecutor.run(validation: { try NetworkAccessGate.shared.validateGeneration(networkGeneration) }) {
+            try await DirectPatchExecutor.run(validation: {
+                try authorization.check()
+                try validateAuthorization()
+                try NetworkAccessGate.shared.validateGeneration(networkGeneration)
+            }) {
                 try IntegrityCommitBarrier.withCommit {
                     try WorseQueryHelper.writeFile(data: data, to: destinationPath)
                 }
@@ -109,6 +119,8 @@ final class StorageEngineCoordinator: ObservableObject {
             log("storage: routing write via AirLift provider for \(destinationPath)")
             do {
                 try await AirTrafficProtocolClient.shared.writeFile(data: data, targetPath: destinationPath)
+                try authorization.check()
+                try validateAuthorization()
             } catch {
                 if let airLiftError = error as? AirLiftError, airLiftError.requiresRePairing {
                     AirLiftGatekeeperManager.shared.triggerRePair(reason: "Pairing AirLift không còn hợp lệ: \(airLiftError.localizedDescription)")
@@ -118,7 +130,11 @@ final class StorageEngineCoordinator: ObservableObject {
         } else {
             log("storage: routing write via Direct/Kernel provider for \(destinationPath)")
             let url = URL(fileURLWithPath: destinationPath)
-            try await DirectPatchExecutor.run(validation: { try NetworkAccessGate.shared.validateGeneration(networkGeneration) }) {
+            try await DirectPatchExecutor.run(validation: {
+                try authorization.check()
+                try validateAuthorization()
+                try NetworkAccessGate.shared.validateGeneration(networkGeneration)
+            }) {
                 let handle = ContainerStore.grantContainerAccess(destinationPath)
                 defer { if handle >= 0 { sandbox_extension_release_handle(handle) } }
                 let parent = url.deletingLastPathComponent()
@@ -173,9 +189,15 @@ final class StorageEngineCoordinator: ObservableObject {
     }
 
     /// Caller already owns the shared filesystem operation. Never reacquire it.
-    func applyPatchProjectInOperation(_ project: PatchProject, operationID: UUID) async throws {
+    func applyPatchProjectInOperation(_ project: PatchProject, operationID: UUID,
+        validateAuthorization: @escaping @MainActor @Sendable () throws -> Void = requirePatchTaskActive) async throws {
+        let authorization = PatchAuthorizationLease()
+        try authorization.check()
+        try validateAuthorization()
         try await PatchFilesystemGate.shared.validate(operationID)
         try await AppIntegrityRuntime.shared.requireAllowed(force:true)
+        try authorization.check()
+        try validateAuthorization()
         try PatchPackageCodec.validate(project)
 
         // 1. Nếu worse_query sẵn sàng trên máy, áp dụng patch trực tiếp không cần AirLift
@@ -187,9 +209,15 @@ final class StorageEngineCoordinator: ObservableObject {
             // catalog path. Never mark these writes as an AirLift application.
             let roots = try await DevicePatchService.prepareContainers(bundleIDs: project.allBundleIdentifiers)
             let networkGeneration = try await NetworkAccessGate.shared.requireAllowed()
+            try authorization.check()
+            try validateAuthorization()
             try Task.checkCancellation()
             try NetworkAccessGate.shared.validateGeneration(networkGeneration)
-            _ = try await DirectPatchExecutor.run(validation: { try NetworkAccessGate.shared.validateGeneration(networkGeneration) }) {
+            _ = try await DirectPatchExecutor.run(validation: {
+                try authorization.check()
+                try validateAuthorization()
+                try NetworkAccessGate.shared.validateGeneration(networkGeneration)
+            }) {
                 try IntegrityCommitBarrier.withCommit { try DevicePatchService.apply(project: project, preparedContainers: roots) }
             }
             return
@@ -236,8 +264,12 @@ final class StorageEngineCoordinator: ObservableObject {
 
         var containers: [String: String] = [:]
         for bundleID in Set(batches.keys.map(\.bundleID)) {
+            try authorization.check()
+            try validateAuthorization()
             containers[bundleID] = try await AirTrafficProtocolClient.shared
                 .resolveAppContainer(bundleID: bundleID)
+            try authorization.check()
+            try validateAuthorization()
         }
 
         var record = PatchEngineApplicationRecord(projectID: project.id, operationID: operationID,
@@ -255,7 +287,11 @@ final class StorageEngineCoordinator: ObservableObject {
                 ? root
                 : (root as NSString).appendingPathComponent(key.relativeDirectory)
             do {
+                try authorization.check()
+                try validateAuthorization()
                 let networkGeneration = try await NetworkAccessGate.shared.requireAllowed()
+                try authorization.check()
+                try validateAuthorization()
                 try Task.checkCancellation()
                 try NetworkAccessGate.shared.validateGeneration(networkGeneration)
                 // Persist before native dispatch, including the first batch.
@@ -270,11 +306,14 @@ final class StorageEngineCoordinator: ObservableObject {
                 completedBatches += 1
                 record.completedBatches = completedBatches
                 try store.save(record)
+                try authorization.check()
+                try validateAuthorization()
             } catch {
                 if dispatchStarted {
                     record.phase = .recoveryRequired
                     try? store.save(record) // Earlier durable writing state remains on failure.
                 }
+                if error is CancellationError { throw error }
                 if let airLiftError = error as? AirLiftError, airLiftError.requiresRePairing {
                     AirLiftGatekeeperManager.shared.triggerRePair(reason: "Pairing AirLift không còn hợp lệ: \(airLiftError.localizedDescription)")
                 }
@@ -287,6 +326,8 @@ final class StorageEngineCoordinator: ObservableObject {
             }
         }
 
+        try authorization.check()
+        try validateAuthorization()
         record.phase = .applied
         try store.save(record)
         UserDefaults.standard.set(true, forKey: airLiftAppliedKey(project.id))

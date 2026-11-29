@@ -402,6 +402,7 @@ enum ContainerStore {
                 }
                 ContainerScanProgress.shared.checkpoint(sessionID,
                     message: "Đã hoàn tất chuẩn bị môi trường worse_query; chưa tìm thấy ứng dụng đích trong phạm vi quét hiện tại.")
+                throw WorseQueryError.containerDiscoveryFailed(targets.sorted().joined(separator: ", "))
             }
             return found
         }

@@ -56,7 +56,7 @@ struct PatchRestoreInspection: Equatable, Sendable {
     let changedTargets: [PatchTargetChange]
 }
 
-enum PatchApplicationState: Equatable {
+enum PatchApplicationState: Equatable, Sendable {
     case off, applied, recoveryRequired
     var requiresRestore: Bool { self != .off }
 }
@@ -67,14 +67,39 @@ enum PatchDisableOutcome: Equatable, Sendable {
     case restored, disabledWithoutRestore
 }
 
+/// Native calls already running must finish safely. This lease prevents any
+/// later batch or late success from crossing a logout/license change.
+final class PatchAuthorizationLease: @unchecked Sendable {
+    private let lock = NSLock()
+    private var revoked = false
+    private var observer: NSObjectProtocol?
+    init() {
+        observer = NotificationCenter.default.addObserver(
+            forName: Notification.Name("AstraAuthenticationInvalidated"), object: nil, queue: nil
+        ) { [weak self] _ in
+            guard let self else { return }
+            self.lock.lock(); self.revoked = true; self.lock.unlock()
+        }
+    }
+    deinit { if let observer { NotificationCenter.default.removeObserver(observer) } }
+    func check() throws {
+        try Task.checkCancellation()
+        lock.lock(); let invalid = revoked; lock.unlock()
+        if invalid { throw CancellationError() }
+    }
+}
+
+let requirePatchTaskActive: @MainActor @Sendable () throws -> Void = { try Task.checkCancellation() }
+
 // BEGIN PATCH ENGINE PROVENANCE — Foundation-only state and persistence.
 enum PatchWriteEngine: String, Codable { case legacy3105, worseQuery, airLift }
 enum PatchEnginePhase: String, Codable { case writing, applied, recoveryRequired, restored }
 enum PatchBaseline: String, Codable { case capturedPriorState, unavailable, legacyUnknown }
 enum PatchEngineStateError: LocalizedError {
-    case recoveryRequired, legacyAmbiguous, legacyTargetsUnknown, invalidRecord, airLiftNoBackup, unsupportedAirLiftDirectory, operationNotHeld, restoreProviderUnavailable
+    case recoveryRequired, legacyAmbiguous, legacyTargetsUnknown, invalidRecord, airLiftNoBackup, unsupportedAirLiftDirectory, operationNotHeld, restoreProviderUnavailable, originalBackupUnavailable
     var errorDescription: String? {
         switch self {
+        case .originalBackupUnavailable: return "File hiện tại đã trùng dữ liệu chức năng nhưng không còn bản sao lưu trước đó. Hãy nhập bản sao lưu đã xuất hoặc khôi phục dữ liệu gốc đúng phiên bản game trước khi bật lại."
         case .recoveryRequired: return "Giao dịch trước chưa được khôi phục. Giữ nguyên bản sao lưu và xử lý trạng thái cũ trước khi ghi tiếp."
         case .legacyAmbiguous: return "Có cả lịch sử AirLift và bản sao lưu trực tiếp cũ, chưa xác định được bản sao lưu được tạo trước hay sau AirLift. Astra giữ nguyên dữ liệu để tránh khôi phục nhầm file đã sửa."
         case .legacyTargetsUnknown: return "Lịch sử AirLift cũ thiếu thông tin ứng dụng/đường dẫn; cần xác minh hoặc khôi phục bản gốc chính thức trước khi ghi tiếp. Astra giữ nguyên lịch sử và bản sao lưu."
@@ -374,11 +399,33 @@ func withExclusivePatchOperation<T>(_ operation: @MainActor (UUID) async throws 
 /// backups. A missing preference flag must never hide an existing transaction.
 struct CatalogPatchApplicationRegistry {
     let defaults: UserDefaults
+    var directory: URL? = nil
     private let prefix = "patch_applied_"
+    private var ledgerURL: URL? { directory?.appendingPathComponent("catalog-associations.plist") }
+    private func durableAssociations() -> [String: String] {
+        guard let ledgerURL, let data = try? Data(contentsOf: ledgerURL), data.count <= 1_048_576,
+              let values = try? PropertyListDecoder().decode([String: String].self, from: data) else { return [:] }
+        return values.filter { UUID(uuidString: $0.value) != nil }
+    }
+    private func saveAssociations(_ values: [String: String]) throws {
+        guard let ledgerURL else { return }
+        try FileManager.default.createDirectory(at: ledgerURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try PropertyListEncoder().encode(values).write(to: ledgerURL, options: .atomic)
+        #if os(iOS)
+        try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: ledgerURL.path)
+        #endif
+    }
     func projectID(for identity: String) -> UUID? {
-        defaults.string(forKey: prefix + identity + "_projectID").flatMap(UUID.init(uuidString:))
+        (durableAssociations()[identity] ?? defaults.string(forKey: prefix + identity + "_projectID"))
+            .flatMap(UUID.init(uuidString:))
     }
     func associate(_ projectID: UUID, with identity: String) {
+        try? associateDurably(projectID, with: identity)
+    }
+    func associateDurably(_ projectID: UUID, with identity: String) throws {
+        var values = durableAssociations()
+        values[identity] = projectID.uuidString
+        try saveAssociations(values)
         defaults.set(projectID.uuidString, forKey: prefix + identity + "_projectID")
     }
     /// Adopt legacy slug-based preferences without deleting their journal or
@@ -387,7 +434,10 @@ struct CatalogPatchApplicationRegistry {
         guard legacy != stable else { return }
         let oldID = projectID(for: legacy), currentID = projectID(for: stable)
         guard currentID == nil || currentID == oldID else { return }
-        if let oldID { associate(oldID, with: stable) }
+        if let oldID {
+            do { try associateDurably(oldID, with: stable) }
+            catch { return } // Retain the old association if its durable migration failed.
+        }
         for suffix in ["", "_recovery"] where defaults.bool(forKey: prefix + legacy + suffix) {
             defaults.set(true, forKey: prefix + stable + suffix)
         }
@@ -418,6 +468,9 @@ struct CatalogPatchApplicationRegistry {
         defaults.string(forKey: prefix + identity + "_disabledBinding") == binding
     }
     func clear(_ identity: String) {
+        var values = durableAssociations()
+        values.removeValue(forKey: identity)
+        try? saveAssociations(values)
         for suffix in ["", "_projectID", "_recovery", "_disabledBinding"] { defaults.removeObject(forKey: prefix + identity + suffix) }
     }
     func state(for identity: String, recordedState: (UUID) -> PatchApplicationState?) -> PatchApplicationState {
@@ -621,6 +674,16 @@ enum PatchTransaction {
                     resolved.rule.bundleID + "/" + resolved.rule.relativePath
                 )
             }
+        }
+
+        // After an uninstall, the game's patched bytes can survive while Astra's
+        // originals do not. Never adopt known replacement bytes as a new clean
+        // baseline: OFF would otherwise restore the patch itself.
+        if !resolvedRules.isEmpty, try resolvedRules.allSatisfy({ resolved in
+            guard fileManager.fileExists(atPath: resolved.target.path) else { return false }
+            return try digestFile(resolved.target) == digest(resolved.rule.replacementData)
+        }) {
+            throw PatchEngineStateError.originalBackupUnavailable
         }
 
         let transactionDirectory = backupRoot
@@ -1076,6 +1139,18 @@ enum PatchTransaction {
         var seen = Set<String>()
         return (journal.records.map(\.bundleID) + (journal.createdDirectories ?? []).map(\.bundleID))
             .filter { seen.insert($0).inserted }
+    }
+
+    static func validateRecoveryBackup(_ receipt: PatchTransactionReceipt) throws {
+        let journal = try activeJournal(for: receipt)
+        let directory = receipt.journalURL.deletingLastPathComponent()
+        for record in journal.records where record.originalExisted {
+            guard let name = record.backupFilename, name == (name as NSString).lastPathComponent,
+                  !name.contains("\\"), let expected = record.originalDigest,
+                  try digestFile(directory.appendingPathComponent(name)) == expected else {
+                throw PatchEngineStateError.invalidRecord
+            }
+        }
     }
 
     private static func activeJournal(for receipt: PatchTransactionReceipt) throws -> Journal {

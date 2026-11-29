@@ -169,7 +169,15 @@ class IntegrationContracts(unittest.TestCase):
         activate = extract_function(native_mcm, 'NSString *MCMActivateContainerPath(')
         self.assertLess(activate.index('!AstraUses3105ContainerAccess()'), activate.index('MCMActiveLeases()'))
         service = (HELPERS / 'FeaturePatchService.swift').read_text(encoding='utf-8')
-        self.assertGreaterEqual(service.count('try await DirectPatchExecutor.run(validation:'), 3)
+        apply = extract_function(service, 'private func applyPatchInOperation(')
+        self.assertIn('try await DirectPatchExecutor.run(validation:', apply)
+        self.assertNotIn('try? NetworkAccessGate', apply)
+        self.assertLess(apply.index('DevicePatchService.prepareContainers('),
+                        apply.index('let networkGeneration = try await NetworkAccessGate.shared.requireAllowed()'))
+        restore = extract_function(service, 'private func restorePatchInOperation(')
+        self.assertIn('DirectPatchExecutor.run(requiresNetwork: false, validation:', restore)
+        self.assertIn('auth.authenticationRevision == authRevision', restore)
+        self.assertNotIn('try? NetworkAccessGate', restore)
 
     def test_ipa_keeps_requested_entitlements_and_rejects_missing_native_code(self):
         workflow = (ROOT / '.github/workflows/build.yml').read_text(encoding='utf-8')

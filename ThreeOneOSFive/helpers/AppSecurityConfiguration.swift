@@ -20,8 +20,8 @@ enum AppSecurityConfiguration {
     static func permitsCertificatePins(_ pins: [String]) -> Bool {
         !tlsCertificatePins.isDisjoint(with: pins)
     }
-    static let signingKeyId = "astra-rsa-2026-01"
-    static let signingPublicKeyPKCS1Base64 = "MIIBCgKCAQEA1SwdZU9s51D/5e+2ktR3IAergpRnQ9idTn2ENrUk2Hr7njStvyoPXeF/mVz+vwtXrMMF2gknnHhle7fAJE5X8So2gI4L2z20mZQB6qkXIEj2V/N7qEDRe1JvmZwmoWWg58KLmrnNfSIIYopUIRnF8zVEu8OhjBuDRHAIaNJ1Gdw9gNbHA2GIk4LAfX1KrlG6IM7qCEa7RlZJJODr8h5s8NoYAK6UKaHY/1wGWLKtQFaJX/PL01LLDR8pgbBwuflT8ze/XIh6rV4uTqFW6Mw7RXI5mEtrO95O8z9DUFkuPBxmAlMRGcp5Zg3BeDwBtdHZgm/Klg/wkb8SOVTc69pXWQIDAQAB"
+    static let signingKeyId = "astra-rsa-2026-11-29"
+    static let signingPublicKeyPKCS1Base64 = "MIIBigKCAYEAt1Lr5rRyvTGFXBVlMkBzzUuYktLvd7i1ull4nooUnce5uVAyRRVofmW+lhuzpEhau6ajLrHUVBLn1TNOT5MsA2iR1Q8J3XADRSVIFuh6KDWuKsDyouoSjG1w66z1XjBpjFZKl39+37kMPAS0HmcD8m5+kEwfdxgpsS6kMRbtPT7Y9KkWWikePEuvXpkzk5omgMrO/bADgi+D9lbJ7Z1iUid+eQO+yLXHlbIL1l1mQicS//TulYKrBgroqPmUGbbKp4MKLYljzHR2ojZJrlK0LercswLQkYdTc068obsM0/rJKGSdHwg7oMwd/WLlGHi6/yfPA7AVZ0VF9/hDuc6omxTpbeNsstbWIal/c7r5NIJehXmUzhs3B1KCTlDSTWvN3D9vVVrBVJwGt0lLrs+OWH0A0Yr//BslQl8SGFnxoGov+pHr2/G/qA4TK9SVscLy5NA/7DaiS4I6TPKxKsgbiz/HPYLFp529aHHI8nfOTnDhJ39b8uL4JXZy4UQz/g6PAgMBAAE="
     static let productSecret = "NovaX-auth-key"
     static var isConfigured: Bool { true }
     /// Legacy aliases remain available for compatibility; preparation loads its

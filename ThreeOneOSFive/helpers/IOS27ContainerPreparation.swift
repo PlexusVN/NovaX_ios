@@ -113,6 +113,9 @@ final class IOS27ContainerPreparation: ObservableObject {
             try Task.checkCancellation()
             guard revision == generation else { return }
             let verified = try validatedRoots(roots, requested: targetBundleIDs)
+            guard targetBundleIDs.isEmpty || !verified.isEmpty else {
+                throw WorseQueryError.containerDiscoveryFailed(targetBundleIDs.joined(separator: ", "))
+            }
             IOS27ContainerSession.install(verified)
             state = .ready
         } catch {

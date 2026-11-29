@@ -81,7 +81,7 @@ func attemptEnable(_ patch:PatchItem,newProjectID:UUID) throws {
         source += '}\n'
         apply = extract_function(feature, 'private func applyPatchInOperation(')
         self.assertLess(apply.index('try requirePatchEnableAllowed(patch)'), apply.index('downloadPatch('))
-        self.assertLess(apply.index('try requirePatchEnableAllowed(patch)'), apply.index('catalogApplications.associate('))
+        self.assertLess(apply.index('try requirePatchEnableAllowed(patch)'), apply.index('catalogApplications.associateDurably('))
         with tempfile.TemporaryDirectory() as directory:
             actual = Path(directory) / 'ActualCoordinator.swift'
             actual.write_text(source, encoding='utf-8')

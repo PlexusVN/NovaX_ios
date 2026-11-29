@@ -12,6 +12,7 @@ prefix = r'''import Foundation
 import CryptoKit
 
 enum FeaturePatchError: Error { case notAuthenticated }
+enum ProtectedArtifactError: Error { case recipientKeyMismatch }
 struct PatchItem {
     var artifactID: String? = "10000000-0000-4000-8000-000000000001"
     var manifestDigest: String? = String(repeating:"a",count:64)
@@ -43,6 +44,7 @@ enum SecureAPIError: Error { case invalidEndpoint }
 }
 @MainActor final class RequestProofService {
     static let shared = RequestProofService()
+    func advanceCounter(fromServerValue value: Any?) throws {}
     func generateNonce() throws -> String { UUID().uuidString.replacingOccurrences(of:"-",with:"").lowercased() }
     func signRequest(request: inout URLRequest, sessionId: String, deviceKeyId: String,
                      identity: DeviceIdentityService) throws -> String {

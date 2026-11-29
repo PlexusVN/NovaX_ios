@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import CoreFoundation
 
 /// Signs exact request bytes. A proof cannot be moved to a query, redirect,
 /// different body or streamed upload whose bytes have not been hashed.
@@ -10,37 +11,66 @@ public final class RequestProofService {
     private var inMemoryCounter: Int64 = 0
     private init() {}
 
-    public func nextCounter() throws -> Int64 {
-        try counterQueue.sync {
-            let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+    private func storedCounter() throws -> Int64 {
+        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                 kSecAttrAccount as String: counterKeychainKey,
                 kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
-            var result: CFTypeRef?
-            let status = SecItemCopyMatching(query as CFDictionary, &result)
-            var stored: Int64 = 0
-            if status == errSecSuccess {
-                guard let data = result as? Data, let text = String(data: data, encoding: .utf8),
-                      let value = Int64(text), value > 0 else { throw DeviceIdentityError.invalidIdentity }
-                stored = value
-            } else if status != errSecItemNotFound {
-                throw DeviceIdentityError.keychain(status)
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return 0 }
+        guard status == errSecSuccess else { throw DeviceIdentityError.keychain(status) }
+        guard let data = result as? Data, let text = String(data: data, encoding: .utf8),
+              let value = Int64(text), value >= 0, value <= 9_007_199_254_740_991 else {
+            throw DeviceIdentityError.invalidIdentity
+        }
+        return value
+    }
+
+    private func persistCounter(_ value: Int64) throws {
+        let identity: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                          kSecAttrAccount as String: counterKeychainKey]
+        let values: [String: Any] = [kSecValueData as String: Data(String(value).utf8),
+                kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
+        var write = SecItemUpdate(identity as CFDictionary, values as CFDictionary)
+        if write == errSecItemNotFound {
+            var insert = identity
+            values.forEach { insert[$0.key] = $0.value }
+            write = SecItemAdd(insert as CFDictionary, nil)
+        }
+        guard write == errSecSuccess else { throw DeviceIdentityError.keychain(write) }
+        inMemoryCounter = value
+    }
+
+    /// Admit a server floor only from the fingerprint-validated canonical
+    /// enrollment response over pinned TLS. A floor can never lower a counter.
+    func advanceCounter(fromServerValue value: Any?) throws {
+        guard let value else { return } // Compatibility with a pre-upgrade server.
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+              number.doubleValue.isFinite, number.doubleValue.rounded() == number.doubleValue,
+              number.doubleValue >= 0, number.doubleValue < 9_007_199_254_740_991 else {
+            throw DeviceIdentityError.invalidIdentity
+        }
+        try counterQueue.sync {
+            let stored: Int64
+            do { stored = try storedCounter() }
+            catch DeviceIdentityError.invalidIdentity {
+                // Only a fingerprint-validated canonical enrollment may repair
+                // malformed saved counter bytes using the server's own floor.
+                // Locked Keychain/entitlement/I/O failures still propagate.
+                stored = 0
             }
-            let current = max(stored, inMemoryCounter)
+            let floor = max(stored, inMemoryCounter, number.int64Value)
+            try persistCounter(floor)
+        }
+    }
+
+    public func nextCounter() throws -> Int64 {
+        try counterQueue.sync {
+            let current = max(try storedCounter(), inMemoryCounter)
             // Backend parses a JavaScript safe integer, not an arbitrary Int64.
             guard current < 9_007_199_254_740_991 else { throw DeviceIdentityError.invalidIdentity }
             let next = current + 1
-            let identity: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
-                                          kSecAttrAccount as String: counterKeychainKey]
-            let values: [String: Any] = [kSecValueData as String: Data(String(next).utf8),
-                kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
-            var write = SecItemUpdate(identity as CFDictionary, values as CFDictionary)
-            if write == errSecItemNotFound {
-                var insert = identity
-                values.forEach { insert[$0.key] = $0.value }
-                write = SecItemAdd(insert as CFDictionary, nil)
-            }
-            guard write == errSecSuccess else { throw DeviceIdentityError.keychain(write) }
-            inMemoryCounter = next
+            try persistCounter(next)
             return next
         }
     }

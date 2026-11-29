@@ -26,15 +26,15 @@ def source() -> str:
                             decoder.index('struct ProtectedArtifactManifest:')]
     canonical = extract_function(decoder, 'private static func canonicalJSON(')
     methods = '\n'.join(extract_function(download, signature) for signature in [
-        'private func dictionary(', 'private func downloadArtifact(', 'private func validateDescriptor(',
-        'private func serverGrantDate('])
+        'private func dictionary(', 'private func downloadArtifact(',
+        'private nonisolated func decodeArtifactContent(', 'private nonisolated func validateDescriptor('])
     return '''import Foundation
 import CoreFoundation
 
 enum DownloadCheckFailure: Error { case failed(String) }
 enum FeaturePatchError: Error { case notAuthenticated }
 enum DeviceIdentityError: Error { case identityMissing, invalidIdentity }
-enum ProtectedArtifactError: Error { case invalidDocument, contextMismatch, authenticationFailed }
+enum ProtectedArtifactError: Error { case invalidDocument, contextMismatch, authenticationFailed, trustedTimeUnavailable }
 typealias SharedSecret = Data
 
 // Use the host's independent SHA-256 implementation, never a fake digest table.
@@ -114,9 +114,10 @@ final class ProtectedArtifactDecoder {
     }
     func decrypt(signedManifest: Data, signedGrant: Data, ciphertext: Data,
                  recipientID: String, sessionID: String, requestNonce: String,
-                 expectedArtifactID: String, expectedGrantID: String, now: Date) throws -> Data {
+                 expectedArtifactID: String, expectedGrantID: String,
+                 verificationDate: () throws -> Date) throws -> Data {
         Self.decryptCalls += 1
-        Self.verificationDate = now
+        Self.verificationDate = try verificationDate()
         let recipient = try recipientIdentity!()
         let manifest = try JSONSerialization.jsonObject(with: signedManifest) as! [String: Any]
         let grant = try JSONSerialization.jsonObject(with: signedGrant) as! [String: Any]
@@ -144,7 +145,12 @@ final class ProtectedArtifactDecoder {
     var validLicense = true
     var requests: [String] = []
     var transport: Transport
-    init(transport: @escaping Transport) { self.transport = transport }
+    init(transport: @escaping Transport) {
+        self.transport = transport
+        let receipt = ProtectedResponseTime.continuousTime
+        lastResponseTime = ProtectedResponseTime(serverDate: Date(timeIntervalSince1970: 1000),
+            requestStartedAt: receipt, receivedAt: receipt)
+    }
     func run(_ descriptor: ProtectedArtifactDescriptor) async throws -> ProtectedCodePatchDownload {
         try await downloadArtifact(descriptor, auth: AuthManager())
     }

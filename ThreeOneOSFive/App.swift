@@ -58,7 +58,7 @@ struct ThreeOneOSFiveApp: App {
                 // → liền mạch, không có "chuyển cảnh" giữa 2 view (giống HTML)
                 Group {
                     if authManager.authState == .verified && requiresWorseQueryPreparation && !ios27Preparation.didContinue {
-                        IOS27PreparationView(preparation: ios27Preparation)
+                        IOS27PreparationView(preparation: ios27Preparation, auth: authManager)
                             .id(authManager.authenticationRevision)
                             .zIndex(2)
                     } else if authManager.authState == .verified && gatekeeper.requiresPairingForCurrentDevice && !gatekeeper.canBypassGatekeeper {

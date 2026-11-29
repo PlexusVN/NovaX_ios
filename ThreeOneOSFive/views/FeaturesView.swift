@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 private func userFacingFeatureText(_ raw: String, fallback: String) -> String {
     let hiddenTerms = [".3105", "3105", "patch", "file", "tệp"]
@@ -20,6 +21,15 @@ struct FeaturesView: View {
     @State private var showCategoryPicker = false
     @State private var activeToast: ToastInfo?
     @State private var contentVisible = false
+    @State private var recoveryBusy = false
+    @State private var showingRecoveryImport = false
+    @State private var backupPassword = ""
+    @State private var backupPrompt = false
+    @State private var exportTarget: CatalogRecoveryItem?
+    @State private var importURL: URL?
+    @State private var shareBackup: RecoveryShareRequest?
+    @State private var changedRecoveryTarget: CatalogRecoveryItem?
+    @State private var showingChangedRecovery = false
 
     var body: some View {
         NavigationStack {
@@ -29,6 +39,7 @@ struct FeaturesView: View {
                 ScrollView {
                     VStack(spacing: 20) {
                         categoryPanel
+                        recoveryPanel
                         patchPanel
                     }
                     .padding(.horizontal, 16)
@@ -62,7 +73,7 @@ struct FeaturesView: View {
             }
             .refreshable { await service.syncFromServer(auth: authManager) }
             .onAppear {
-                if selectedCategoryID == nil, let first = service.categories.first {
+                if !service.categories.contains(where: { $0.id == selectedCategoryID }), let first = service.categories.first {
                     selectedCategoryID = first.id
                 }
                 service.preloadCategoryImages()
@@ -72,8 +83,8 @@ struct FeaturesView: View {
                 }
             }
             .onChange(of: service.categories, perform: { categories in
-                if selectedCategoryID == nil, let first = categories.first {
-                    selectedCategoryID = first.id
+                if !categories.contains(where: { $0.id == selectedCategoryID }) {
+                    selectedCategoryID = categories.first?.id
                 }
                 service.preloadCategoryImages()
                 service.preloadPatchImages()
@@ -83,6 +94,26 @@ struct FeaturesView: View {
             })
         }
         .glassToast(toast: $activeToast)
+        .sheet(item: $shareBackup) { request in RecoveryActivityView(url: request.url) }
+        .fileImporter(isPresented: $showingRecoveryImport, allowedContentTypes: [.data]) { result in
+            do { importURL = try result.get(); exportTarget = nil; backupPassword = ""; backupPrompt = true }
+            catch { activeToast = ToastInfo(title: "Chưa chọn bản sao lưu", message: error.localizedDescription, isSuccess: false) }
+        }
+        .alert(importURL == nil ? "Mật khẩu bản sao lưu" : "Mở bản sao lưu", isPresented: $backupPrompt) {
+            SecureField("Ít nhất 10 ký tự", text: $backupPassword)
+            Button("Tiếp tục") { processRecoveryArchive() }
+            Button("Hủy", role: .cancel) { importURL = nil; exportTarget = nil; backupPassword = "" }
+        } message: {
+            Text("Lưu file và nhớ mật khẩu ở ngoài Astra. Sau khi xóa ứng dụng, chỉ bản sao lưu đã xuất mới có thể lấy lại dữ liệu trước khi bật.")
+        }
+        .confirmationDialog("File game đã thay đổi", isPresented: $showingChangedRecovery) {
+            Button("Khôi phục bằng bản sao lưu cũ", role: .destructive) {
+                if let item = changedRecoveryTarget { restoreRecovery(item, allowChangedTargets: true) }
+            }
+            Button("Giữ file hiện tại", role: .cancel) { changedRecoveryTarget = nil }
+        } message: {
+            Text("Game hoặc công cụ khác có thể đã cập nhật file. Bản sao lưu cũ có thể không phù hợp với phiên bản game hiện tại.")
+        }
         .overlay {
             if showCategoryPicker {
                 ZStack {
@@ -104,6 +135,74 @@ struct FeaturesView: View {
     }
 
     // MARK: - Category Panel
+
+    private var recoveryPanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Khôi phục & sao lưu").font(.headline)
+            Text("Tắt và khôi phục các chức năng trước khi xóa Astra. Sao lưu trong ứng dụng sẽ mất khi gỡ cài đặt; hãy xuất bản sao lưu cần giữ ra Tệp.")
+                .font(.caption).foregroundColor(AppTheme.gamingTextSecondary)
+            ForEach(service.recoveryItems) { item in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(item.name).font(.subheadline)
+                    HStack {
+                        Button("Khôi phục file") { restoreRecovery(item) }
+                        Spacer()
+                        Button("Xuất sao lưu") {
+                            exportTarget = item; importURL = nil; backupPassword = ""; backupPrompt = true
+                        }
+                    }.font(.caption)
+                }.padding(.vertical, 5)
+            }
+            Button("Nhập bản sao lưu đã xuất") { showingRecoveryImport = true }
+                .font(.subheadline)
+        }
+        .disabled(recoveryBusy || service.patchOperation != nil)
+        .padding(16)
+        .foregroundColor(AppTheme.gamingText)
+        .background(RoundedRectangle(cornerRadius: 18).fill(AppTheme.gamingSurface.opacity(0.65)))
+    }
+
+    private func restoreRecovery(_ item: CatalogRecoveryItem, allowChangedTargets: Bool = false) {
+        guard !recoveryBusy else { return }
+        recoveryBusy = true
+        Task { @MainActor in
+            defer { recoveryBusy = false }
+            do {
+                try await service.restoreRecoveryItem(item, auth: authManager, allowChangedTargets: allowChangedTargets)
+                activeToast = ToastInfo(title: "Đã khôi phục", message: "Đã kiểm tra dữ liệu sau khi khôi phục bản sao lưu.", isSuccess: true)
+            } catch PatchPackageError.restoreTargetsChanged {
+                changedRecoveryTarget = item; showingChangedRecovery = true
+            } catch {
+                activeToast = ToastInfo(title: "Chưa thể khôi phục", message: error.localizedDescription, isSuccess: false)
+            }
+        }
+    }
+
+    private func processRecoveryArchive() {
+        let password = backupPassword
+        let selectedImport = importURL
+        let selectedExport = exportTarget
+        backupPassword = ""; importURL = nil; exportTarget = nil
+        guard password.utf8.count >= 10 else {
+            activeToast = ToastInfo(title: "Mật khẩu chưa đủ dài", message: "Dùng mật khẩu ít nhất 10 ký tự để bảo vệ bản sao lưu.", isSuccess: false)
+            return
+        }
+        recoveryBusy = true
+        Task { @MainActor in
+            defer { recoveryBusy = false }
+            do {
+                if let selectedImport {
+                    try await service.importRecovery(from: selectedImport, password: password)
+                    activeToast = ToastInfo(title: "Đã nhập bản sao lưu", message: "Chọn Khôi phục file để kiểm tra và áp dụng lại dữ liệu gốc.", isSuccess: true)
+                } else if let selectedExport {
+                    let url = try await service.exportRecoveryItem(selectedExport, password: password)
+                    shareBackup = RecoveryShareRequest(url: url)
+                }
+            } catch {
+                activeToast = ToastInfo(title: "Không mở được bản sao lưu", message: "Kiểm tra mật khẩu, dung lượng và bảo đảm chưa có lịch sử khôi phục cùng mục trên máy. \(error.localizedDescription)", isSuccess: false)
+            }
+        }
+    }
 
     private var categoryPanel: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -492,6 +591,7 @@ struct PatchCardView: View {
     private var isWorking: Bool { isSubmitting || operationProgress != nil }
     @Binding var activeToast: ToastInfo?
     @State private var glowPulse = false
+    @State private var showRestoreConfirmation = false
 
     var body: some View {
         HStack(spacing: 14) {
@@ -579,6 +679,14 @@ struct PatchCardView: View {
         .onChange(of: operationProgress?.message) { message in
             guard let message, isWorking else { return }
             activeToast = ToastInfo(title: "Đang xử lý chức năng", message: message, isSuccess: true)
+        }
+        .confirmationDialog("Khôi phục bằng bản sao lưu trước lần bật?", isPresented: $showRestoreConfirmation) {
+            Button("Khôi phục bản sao lưu cũ", role: .destructive) {
+                togglePatch(restoreOnly: true, allowChangedTargets: true)
+            }
+            Button("Giữ file hiện tại", role: .cancel) {}
+        } message: {
+            Text("Nếu game đã cập nhật hoặc file đã bị công cụ khác thay đổi, bản sao lưu cũ có thể không phù hợp. Dữ liệu hiện tại chỉ bị thay khi bạn xác nhận.")
         }
     }
 
@@ -680,8 +788,9 @@ struct PatchCardView: View {
 
     // MARK: - Actions
 
-    private func togglePatch(restoreOnly: Bool = false) {
+    private func togglePatch(restoreOnly: Bool = false, allowChangedTargets: Bool = false) {
         guard !isWorking, service.patchOperation == nil else { return }
+        if restoreOnly && !allowChangedTargets { showRestoreConfirmation = true; return }
         Haptics.medium()
         isSubmitting = true
         let targetIsApplied = isApplied || restoreOnly
@@ -695,7 +804,8 @@ struct PatchCardView: View {
             defer { isSubmitting = false; operationTask = nil }
             do {
                 if targetIsApplied {
-                    let outcome = try await service.disablePatch(patch, auth: auth)
+                    let outcome = try await service.disablePatch(patch, auth: auth,
+                        allowChangedTargets: allowChangedTargets)
                     if outcome == .restored { Haptics.success() } else { Haptics.medium() }
                     activeToast = ToastInfo(
                         title: outcome == .restored ? "Tắt chức năng thành công" : "Đã tắt · File chưa khôi phục",
@@ -750,4 +860,19 @@ struct PatchCardView: View {
         }
     }
 
+}
+
+private struct RecoveryShareRequest: Identifiable {
+    let id = UUID()
+    let url: URL
+}
+
+private struct RecoveryActivityView: UIViewControllerRepresentable {
+    let url: URL
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        controller.completionWithItemsHandler = { _, _, _, _ in try? FileManager.default.removeItem(at: url) }
+        return controller
+    }
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
