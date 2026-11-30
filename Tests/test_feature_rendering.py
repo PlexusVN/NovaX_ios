@@ -1,5 +1,6 @@
 """Keep filesystem work and user-visible technical diagnostics out of rendering."""
 from pathlib import Path
+import plistlib
 import unittest
 from check_airlift_pairing_finish import extract_function
 
@@ -35,6 +36,12 @@ class FeatureRenderingChecks(unittest.TestCase):
             self.assertNotIn(forbidden, view)
         self.assertIn('service.refreshDisplayStates()', view)
         self.assertIn('!isStateReady', view)
+        info = plistlib.loads((ROOT/'ThreeOneOSFive/Info.plist').read_bytes())
+        self.assertFalse(info.get('UIFileSharingEnabled', False))
+        self.assertFalse(info.get('LSSupportsOpeningDocumentsInPlace', False))
+        self.assertNotIn('CFBundleDocumentTypes', info)
+        self.assertNotIn('UTExportedTypeDeclarations', info)
+        self.assertNotIn('CFBundleURLTypes', info)
 
 if __name__ == '__main__':
     unittest.main()
