@@ -1,11 +1,17 @@
 import SwiftUI
 
+private let featureFileNamePattern = try! NSRegularExpression(
+    pattern: #"(?i)\.(?:3105|bin|dat|bytes|plist|json|zip|ipa|dylib|txt|xml|db|sqlite|pak|obb|assetbundle)\b"#)
+private let featureTechnicalWordsPattern = try! NSRegularExpression(
+    pattern: #"(?i)(?:\b3105\b|\bpatch\b|\bfile\b|\btệp\b)"#)
+
 private func userFacingFeatureText(_ raw: String, fallback: String) -> String {
     // Catalog labels are presentation data. Technical paths/URLs and names of
     // internal storage formats never belong in the customer interface.
     guard !raw.contains("/"), !raw.contains("\\"), !raw.contains("://") else { return fallback }
-    let cleaned = raw.replacingOccurrences(of: #"(?i)(?:\.3105|\b3105\b|\bpatch\b|\bfile\b|\btệp\b)"#,
-        with: "", options: .regularExpression)
+    let range = NSRange(raw.startIndex..<raw.endIndex, in: raw)
+    guard featureFileNamePattern.firstMatch(in: raw, range: range) == nil else { return fallback }
+    let cleaned = featureTechnicalWordsPattern.stringByReplacingMatches(in: raw, range: range, withTemplate: "")
     let normalized = cleaned
         .split(whereSeparator: { $0.isWhitespace })
         .joined(separator: " ")

@@ -1308,7 +1308,7 @@ final class FeaturePatchService: ObservableObject {
     // MARK: - Patch Image Retrieval
 
     func cachedImage(for patch: PatchItem) -> UIImage? {
-        patchImageCache[patch.id] ?? categoryImageCache[patch.categoryId]
+        patchImageCache[patch.id] ?? categoryImage(for: patch.categoryId)
     }
 
     // MARK: - NovaX Native Patch Menu

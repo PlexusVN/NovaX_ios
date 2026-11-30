@@ -60,8 +60,8 @@ class AirLiftIsolationChecks(unittest.TestCase):
             generated.write_text(source, encoding='utf-8')
             binary = Path(directory) / 'airlift-isolation'
             subprocess.run(compiler + ['-swift-version', '5', '-parse-as-library', translate(generated),
-                '-o', translate(binary)], check=True)
-            subprocess.run(execute(binary), check=True)
+                '-o', translate(binary)], check=True, timeout=120)
+            subprocess.run(execute(binary), check=True, timeout=30)
 
 
 if __name__ == '__main__':

@@ -6,16 +6,50 @@ enum ExploitSupportPolicy {
 }
 enum AirLiftError: Error { case executionFailed(String), socketConnectionFailed(String) }
 enum FixtureError: Error { case containerUnavailable }
-func log(_ message: String) {}
+func log(_ message: String) {
+    if message.contains(" exceeded ") { NativeBoundary.deadlines.hit() }
+}
 
 // ACTUAL_FFI_TYPES
 
 final class NativeBoundary: @unchecked Sendable {
     static let shared = NativeBoundary()
+    static let deadlines = NativeBoundary()
     private let lock = NSLock()
     private var calls = 0
-    func hit() { lock.lock(); calls += 1; lock.unlock() }
+    private var pause: DispatchSemaphore?
+    func hold() { lock.lock(); defer { lock.unlock() }; pause = DispatchSemaphore(value: 0) }
+    func release() {
+        lock.lock(); let held = pause; pause = nil; lock.unlock()
+        held?.signal()
+    }
+    func hit() {
+        lock.lock(); calls += 1; let held = pause; lock.unlock()
+        held?.wait()
+    }
     var count: Int { lock.lock(); defer { lock.unlock() }; return calls }
+}
+
+// Observe the unmodified production ownership state instead of assuming the
+// executor scheduled an invocation during an arbitrary short sleep.
+private extension FFIWorkState {
+    var occupiedForFixture: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return occupied
+    }
+}
+
+@MainActor final class FixturePause {
+    private(set) var entered = false
+    private var continuation: CheckedContinuation<Void, Never>?
+    func wait() async {
+        entered = true
+        await withCheckedContinuation { continuation = $0 }
+    }
+    func release() {
+        precondition(continuation != nil, "fixture must enter before release")
+        continuation?.resume(); continuation = nil
+    }
 }
 
 @MainActor final class AirLiftTunnelManager {
@@ -28,10 +62,10 @@ final class NativeBoundary: @unchecked Sendable {
     static let shared = AirTrafficProtocolClient()
     var isBusy = false
     var probes = 0
-    var delay: UInt64 = 0
+    var pause: FixturePause?
     func verifyPairingWithDevice() async -> (isValid: Bool, isRevoked: Bool, message: String) {
         probes += 1
-        if delay > 0 { try? await Task.sleep(nanoseconds: delay) }
+        if let pause { await pause.wait() }
         return (true, false, "fixture pairing")
     }
 }
@@ -83,12 +117,12 @@ final class NativeBoundary: @unchecked Sendable {
     var engineHealthState: EngineHealthState = .idle
     var lastHealthCheckDate: Date?
     var resolveFails = false
-    var delay: UInt64 = 0
+    var pause: FixturePause?
     var probes = 0
     func activePairingPath() throws -> String { "fixture-pairing" }
     func verifyPairingWithDevice() async -> (Bool, Bool, String) {
         probes += 1
-        if delay > 0 { try? await Task.sleep(nanoseconds: delay) }
+        if let pause { await pause.wait() }
         return (true, false, "fixture pairing")
     }
     func resolveAppContainer(bundleID: String) async throws -> String {
@@ -149,7 +183,6 @@ extension URL {
     var pendingProbe: Task<TunnelProbeResult, Never>?
     nonisolated static func hasTunnelRoute(to host: String) -> Bool {
         routes.hit()
-        Thread.sleep(forTimeInterval: 0.02)
         return true
     }
     nonisolated static func probeTcpPort(host: String, port: UInt16, timeoutSec: Double) -> (reachable: Bool, connected: Bool) {
@@ -162,7 +195,19 @@ extension URL {
 @main struct AirLiftIsolationSelfCheck {
     @MainActor static func main() async throws {
         var checks = 0
-        func check(_ condition: @autoclosure () -> Bool) { precondition(condition()); checks += 1 }
+        func check(_ condition: @autoclosure () -> Bool,
+                   file: StaticString = #file, line: UInt = #line) {
+            precondition(condition(), "AirLift isolation check \(checks + 1)", file: file, line: line)
+            checks += 1
+        }
+        @MainActor func waitFor(_ label: String, file: StaticString = #file,
+                                line: UInt = #line, until condition: () -> Bool) async throws {
+            let deadline = Date().addingTimeInterval(5)
+            while !condition() {
+                precondition(Date() < deadline, "Timed out waiting for \(label)", file: file, line: line)
+                try await Task.sleep(nanoseconds: 1_000_000)
+            }
+        }
         let originalNativeCalls = NativeBoundary.shared.count
         for provider in [ExploitSupportPolicy.Provider.legacy3105, .worseQuery, .unsupported] {
             ExploitSupportPolicy.currentAccessProvider = provider
@@ -189,9 +234,12 @@ extension URL {
         await tunnel.verifyLoopbackService()
         check(tunnel.isTunnelRouteDetected && tunnel.status == .connected)
         check(tunnel.serviceStatus == .reachable)
+        let beforeProbe = TunnelHarness.routes.count
+        TunnelHarness.routes.hold()
         let probing = Task { await tunnel.verifyLoopbackService() }
-        try await Task.sleep(nanoseconds: 5_000_000)
+        try await waitFor("tunnel route entry") { TunnelHarness.routes.count > beforeProbe }
         tunnel.cancelPendingChecks()
+        TunnelHarness.routes.release()
         await probing.value
         check(!tunnel.isTunnelRouteDetected && tunnel.status == .disconnected)
 
@@ -206,8 +254,10 @@ extension URL {
             let queued = NativeHarness()
             queued.ffiExecutionQueue.suspend()
             let before = NativeBoundary.shared.count
+            let beforeDeadline = NativeBoundary.deadlines.count
             let call = Task { try await queued.call() }
-            try await Task.sleep(nanoseconds: 30_000_000)
+            try await waitFor("queued native ownership") { queued.ffiWorkState.occupiedForFixture }
+            try await waitFor("queued native deadline") { NativeBoundary.deadlines.count > beforeDeadline }
             if changeProvider { ExploitSupportPolicy.currentAccessProvider = .worseQuery }
             else { queued.invalidate() }
             queued.ffiExecutionQueue.resume()
@@ -221,12 +271,14 @@ extension URL {
         let cancelledQueue = NativeHarness()
         cancelledQueue.ffiExecutionQueue.suspend()
         let beforeCancelled = NativeBoundary.shared.count
+        let beforeCancelledDeadline = NativeBoundary.deadlines.count
         var queuedFinished = false
         let cancelledCall = Task {
             defer { queuedFinished = true }
             return try await cancelledQueue.call()
         }
-        try await Task.sleep(nanoseconds: 30_000_000)
+        try await waitFor("cancelled invocation ownership") { cancelledQueue.ffiWorkState.occupiedForFixture }
+        try await waitFor("cancelled invocation deadline") { NativeBoundary.deadlines.count > beforeCancelledDeadline }
         check(!queuedFinished) // The diagnostic deadline cannot release ownership.
         cancelledCall.cancel()
         cancelledQueue.ffiExecutionQueue.resume()
@@ -250,11 +302,11 @@ extension URL {
         // stage/exclusive slot while the native boundary still owns the payload.
         ExploitSupportPolicy.currentAccessProvider = .airLift
         let writing = NativeHarness(), started = NativeBoundary(), release = DispatchSemaphore(value: 0)
+        let beforeWriteDeadline = NativeBoundary.deadlines.count
         let write = Task { try await writing.write(until: release, started: started) }
-        while started.count == 0 { try await Task.sleep(nanoseconds: 1_000_000) }
-        try await Task.sleep(nanoseconds: 40_000_000)
+        try await waitFor("native writer entry") { started.count > 0 }
+        try await waitFor("native writer deadline") { NativeBoundary.deadlines.count > beforeWriteDeadline }
         write.cancel()
-        try await Task.sleep(nanoseconds: 10_000_000)
         check(writing.busy && !writing.finished)
         check(FileManager.default.fileExists(atPath: writing.stage!.path))
         do { _ = try await writing.call(); preconditionFailure("overlapping native work ran") } catch {}
@@ -273,19 +325,24 @@ extension URL {
         health.resolveFails = false
         let available = await health.checkRealAirLiftHealth()
         check(available.isHealthy && health.engineHealthState.isHealthy)
-        let lateHealth = HealthHarness(); lateHealth.delay = 30_000_000
+        let lateHealth = HealthHarness(), healthPause = FixturePause()
+        lateHealth.pause = healthPause
         let checking = Task { await lateHealth.checkRealAirLiftHealth() }
-        try await Task.sleep(nanoseconds: 5_000_000)
+        try await waitFor("health pairing entry") { healthPause.entered }
         lateHealth.ffiWorkState.invalidate()
+        healthPause.release()
         let lateResult = await checking.value
         check(!lateResult.isHealthy)
 
         let pairing = PairingHarness()
-        AirTrafficProtocolClient.shared.delay = 30_000_000
+        let pairingPause = FixturePause()
+        AirTrafficProtocolClient.shared.pause = pairingPause
         let verifying = Task { await pairing.verifyPairingWithDevice() }
-        try await Task.sleep(nanoseconds: 5_000_000)
+        try await waitFor("pairing verification entry") { pairingPause.entered }
         pairing.cancelPendingChecks()
+        pairingPause.release()
         await verifying.value
+        AirTrafficProtocolClient.shared.pause = nil
         check(pairing.status != .verified)
         pairing.showPIN("late", generation: 4)
         check(pairing.pairingPIN.isEmpty)
