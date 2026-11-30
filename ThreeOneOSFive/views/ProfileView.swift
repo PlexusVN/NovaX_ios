@@ -633,7 +633,7 @@ struct ProfileView: View {
                             .font(.system(size: 16))
                             .foregroundStyle(AppTheme.grey600)
                             .padding(.top, 1)
-                        Text("Thao tác này không tự khôi phục những tệp đã áp dụng.")
+                        Text("Đăng xuất sẽ kết thúc phiên sử dụng hiện tại.")
                             .font(.system(size: 12))
                             .foregroundStyle(AppTheme.grey700)
                     }

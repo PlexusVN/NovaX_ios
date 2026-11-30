@@ -11,7 +11,6 @@ struct ContainerScanProgressView: View {
     var onRetry: (() -> Void)?
     var onContinue: (() -> Void)?
     var onAirLift: (() -> Void)?
-    @State private var copied = false
     private var state: ContainerScanSnapshot { progress.snapshot }
 
     var body: some View {
@@ -19,35 +18,31 @@ struct ContainerScanProgressView: View {
             AppTheme.gamingBackground.ignoresSafeArea()
             VStack(alignment: .leading, spacing: 18) {
                 HStack(spacing: 12) {
-                    Image(systemName: state.phase == .scanning ? "folder.badge.gearshape" : "folder")
+                    Image(systemName: state.phase == .scanning ? "gearshape.2" : "sparkles")
                         .font(.system(size: 30))
                         .foregroundColor(AppTheme.gamingBlueBright)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(title).font(.title3.bold())
-                        Text("iOS \(AppInfo.versionTuple.major) · Tìm thư mục ứng dụng")
+                        Text("Astra · Chuẩn bị chức năng")
                             .font(.caption).foregroundColor(AppTheme.gamingTextSecondary)
                     }
                     Spacer()
                     if state.phase == .scanning || isPreparing { ProgressView().tint(AppTheme.gamingBlueBright) }
                 }
-                Text(preparationError ?? (preparationReady ? "Đã kiểm tra quyền truy cập thư mục game. Chọn Vào ứng dụng để tiếp tục." : state.phase == .scanning || isPreparing
-                     ? "Lần đầu có thể mất vài phút hoặc lâu hơn. Giữ Astra ở màn hình này; lần sau sẽ dùng đường dẫn đã lưu nếu còn hợp lệ."
-                     : state.detail.isEmpty ? "Chuẩn bị worse_query trước khi vào màn hình Chức năng." : state.detail))
+                Text(preparationError != nil || state.phase == .failed
+                     ? "Chưa thể hoàn tất. Hãy thử lại sau giây lát."
+                     : preparationReady || state.phase == .resolved
+                     ? "Astra đã sẵn sàng. Bạn có thể tiếp tục."
+                     : "Vui lòng giữ Astra ở màn hình này trong lúc chuẩn bị.")
                     .font(.subheadline).foregroundColor(AppTheme.gamingTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                if !state.bundleID.isEmpty {
-                    Text(state.bundleID).font(.caption.monospaced()).lineLimit(2)
-                }
                 if state.total > 0 {
                     ProgressView(value: state.fraction).tint(AppTheme.gamingBlueBright)
                     HStack {
-                        Text("Phạm vi đã dò: \(Int(state.fraction * 100))%")
+                        Text("Tiến trình: \(Int(state.fraction * 100))%")
                         Spacer()
-                        Text("\(state.candidates) thư mục · \(state.grants) handle")
                     }.font(.caption).foregroundColor(AppTheme.gamingTextSecondary)
-                    Text("Tỷ lệ theo phạm vi tìm kiếm; có thể kết thúc sớm khi tìm thấy ứng dụng.")
-                        .font(.caption2).foregroundColor(AppTheme.gamingTextSecondary)
-                    Text("Đọc được: \(state.readable ?? 0) · Định danh hợp lệ: \(state.identified ?? 0) · Đúng mục tiêu: \(state.matched ?? 0)")
+                    Text("Thời gian hoàn tất có thể khác nhau tùy thiết bị.")
                         .font(.caption2).foregroundColor(AppTheme.gamingTextSecondary)
                 }
                 if state.phase == .failed || preparationError != nil {
@@ -59,23 +54,10 @@ struct ContainerScanProgressView: View {
                                 .font(.subheadline.bold())
                                 .foregroundColor(AppTheme.statusError)
                         }
-                        Text(preparationError ?? state.detail)
-                            .font(.system(.caption, design: .monospaced))
+                        Text("Kiểm tra kết nối và thử lại. Nếu tình trạng tiếp diễn, hãy liên hệ hỗ trợ.")
+                            .font(.caption)
                             .foregroundColor(AppTheme.gamingTextSecondary)
                             .fixedSize(horizontal: false, vertical: true)
-
-                        Button(action: {
-                            UIPasteboard.general.string = "Astra · Quét thư mục iOS \(AppInfo.versionTuple.major)\n\(preparationError ?? state.detail)\n\n\(progress.shareText)"
-                            copied = true
-                            Haptics.success()
-                        }) {
-                            HStack(spacing: 6) {
-                                Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                                Text(copied ? "Đã sao chép lỗi" : "Sao chép lỗi")
-                            }
-                            .font(.caption.weight(.semibold))
-                            .foregroundColor(AppTheme.gamingBlueBright)
-                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(14)
@@ -87,7 +69,7 @@ struct ContainerScanProgressView: View {
                     HStack(spacing: 10) {
                         Image(systemName: "checkmark.circle.fill")
                             .foregroundColor(AppTheme.gamingBlueBright)
-                        Text("Đã xác minh quyền truy cập thư mục thành công.")
+                        Text("Đã chuẩn bị thành công.")
                             .font(.subheadline)
                             .foregroundColor(AppTheme.gamingText)
                     }
@@ -103,11 +85,11 @@ struct ContainerScanProgressView: View {
                     .buttonStyle(.borderedProminent).tint(AppTheme.gamingBlue)
                     .frame(maxWidth: .infinity)
                     if let onAirLift {
-                        Button("Thiết lập AirLift dự phòng", action: onAirLift)
+                        Button("Thiết lập kết nối", action: onAirLift)
                             .font(.subheadline)
                     }
                 } else {
-                Button(state.phase == .scanning || isPreparing ? (progress.cancelPending ? "Đang dừng…" : "Dừng quét") : "Đóng") {
+                Button(state.phase == .scanning || isPreparing ? (progress.cancelPending ? "Đang dừng…" : "Dừng chuẩn bị") : "Đóng") {
                     if state.phase == .scanning { progress.requestCancellation() } else { progress.dismiss(); dismiss() }
                 }
                 .buttonStyle(.borderedProminent)
@@ -128,17 +110,17 @@ struct ContainerScanProgressView: View {
     private var title: String {
         if isPreparation {
             if preparationReady { return "Đã chuẩn bị xong iOS \(AppInfo.versionTuple.major)" }
-            if isPreparing { return progress.cancelPending ? "Đang dừng quét" : "Chuẩn bị quyền truy cập iOS \(AppInfo.versionTuple.major)" }
+            if isPreparing { return progress.cancelPending ? "Đang dừng chuẩn bị" : "Đang chuẩn bị Astra" }
             if preparationError != nil { return "Chưa chuẩn bị xong" }
-            return "Chuẩn bị quyền truy cập iOS \(AppInfo.versionTuple.major)"
+            return "Chuẩn bị Astra"
         }
         switch state.phase {
-        case .idle: return "Nhật ký quét thư mục"
-        case .scanning: return progress.cancelPending ? "Đang dừng quét" : "Đang tìm thư mục dữ liệu"
-        case .resolved: return "Đã tìm thấy thư mục"
-        case .failed: return "Chưa hoàn tất quét"
-        case .cancelled: return "Đã dừng quét"
-        case .interrupted: return "Phiên quét trước bị gián đoạn"
+        case .idle: return "Chuẩn bị Astra"
+        case .scanning: return progress.cancelPending ? "Đang dừng chuẩn bị" : "Đang chuẩn bị chức năng"
+        case .resolved: return "Đã sẵn sàng"
+        case .failed: return "Chưa hoàn tất chuẩn bị"
+        case .cancelled: return "Đã dừng chuẩn bị"
+        case .interrupted: return "Lần chuẩn bị trước bị gián đoạn"
         }
     }
 }
@@ -147,7 +129,6 @@ struct IOS27PreparationView: View {
     @ObservedObject var preparation: IOS27ContainerPreparation
     @ObservedObject var auth: AuthManager
     @ObservedObject private var progress = ContainerScanProgress.shared
-    @State private var copiedError = false
 
     private var isPreparing: Bool { preparation.state == .idle || preparation.state == .preparing }
     private var isReady: Bool { preparation.state == .ready }
@@ -181,24 +162,14 @@ struct IOS27PreparationView: View {
 
                     preparationProgress
 
-                    if let failure = preparation.failure {
+                    if preparation.failure != nil {
                         VStack(alignment: .leading, spacing: 12) {
                             Label("Không thể chuẩn bị \(platformLabel)", systemImage: "exclamationmark.circle.fill")
                                 .font(.subheadline.bold())
                                 .foregroundColor(AppTheme.statusError)
-                            Text(failure.replacingOccurrences(
-                                of: "Xem dòng log cuối rồi chọn Thử lại để tiếp tục.",
-                                with: "Chọn Thử lại để tiếp tục hoặc sao chép lỗi để được hỗ trợ."))
-                                .font(.system(.caption, design: .monospaced))
-                                .textSelection(.enabled)
+                            Text("Hãy thử lại sau giây lát. Nếu tình trạng tiếp diễn, hãy liên hệ hỗ trợ.")
+                                .font(.caption)
                                 .fixedSize(horizontal: false, vertical: true)
-                            Button(copiedError ? "Đã sao chép lỗi" : "Sao chép lỗi") {
-                                UIPasteboard.general.string = "Astra · Chuẩn bị \(platformLabel)\n\(failure)\n\n\(progress.shareText)"
-                                copiedError = true
-                                Haptics.success()
-                            }
-                            .font(.caption.weight(.semibold))
-                            .foregroundColor(AppTheme.gamingBlueBright)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(18)
@@ -266,7 +237,6 @@ struct IOS27PreparationView: View {
             Button {
                 if isReady { preparation.enterApplication() }
                 else {
-                    copiedError = false
                     Task { await preparation.prepareIfNeeded(force: true) }
                 }
             } label: {

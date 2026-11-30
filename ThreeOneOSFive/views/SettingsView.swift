@@ -6,8 +6,6 @@ struct SettingsView: View {
     @EnvironmentObject private var appState: AppState
     @AppStorage(AppLanguage.storageKey) private var languageCode = AppLanguage.vietnamese.rawValue
     @ObservedObject private var updateManager = UpdateManager.shared
-    @State private var showContainerScanHistory = false
-    @ObservedObject private var ios27Preparation = IOS27ContainerPreparation.shared
 
     var body: some View {
         NavigationStack {
@@ -64,72 +62,20 @@ struct SettingsView: View {
 
                 if ExploitSupportPolicy.currentAccessProvider == .airLift {
                     AirLiftSettingsSection()
-                } else {
-                    Section("Cơ chế truy cập") {
-                        switch ExploitSupportPolicy.currentAccessProvider {
-                        case .legacy3105:
-                            Text("3105 · Truy cập trực tiếp theo phiên bản iOS")
-                        case .worseQuery:
-                            Text("worse_query · Quyền App Group và container đã chuẩn bị")
-                        case .unsupported:
-                            Text(appState.unsupportedMessage ?? "Phiên bản iOS/build này chưa được hỗ trợ.")
-                        case .airLift:
-                            EmptyView()
-                        }
-                    }
-                }
-
-                if ExploitSupportPolicy.currentRequiresWorseQueryPreparation {
-                    Section {
-                        Button("Xem nhật ký quét thư mục") { showContainerScanHistory = true }
-                        Button("Quét lại quyền truy cập game") { ios27Preparation.reset(forceScan: true) }
-                    } header: {
-                        Text("Quét thư mục iOS \(AppInfo.versionTuple.major)")
-                    } footer: {
-                        Text("Theo dõi tiến trình khi bật chức năng cần tìm thư mục game. Có thể sao chép nhật ký để gửi hỗ trợ.")
-                    }
                 }
 
                 Section {
                     HStack {
                         Text(language.text("settings.current_version"))
                         Spacer()
-                        Text(appState.accessLevelDescription)
+                        Text(appState.isSupported ? "Được hỗ trợ" : "Chưa được hỗ trợ")
                         .foregroundStyle(appState.isSupported ? AppTheme.statusSuccess : AppTheme.statusError)
                     }
-                    LabeledContent("iOS 16", value: ExploitSupportPolicy.verifiedIOS16Range)
-                    LabeledContent("iOS 17", value: ExploitSupportPolicy.verifiedIOS17Range)
-                    LabeledContent("iOS 18", value: ExploitSupportPolicy.verifiedIOS18Range)
-                    LabeledContent("iOS 26", value: ExploitSupportPolicy.verifiedIOS26Range)
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("iOS 27 · 3105 / worse_query")
-                            .font(.body)
-                        ForEach(ExploitSupportPolicy.verifiedIOS27Builds, id: \.build) { version in
-                            Text(versionLabel(version))
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
-                        }
-                    }
-                    .padding(.vertical, 2)
-                } header: {
-                    Text("Phân tuyến theo phiên bản iOS")
-                } footer: {
-                    Text("Các khoảng này là chính sách chọn cơ chế theo source tham khảo. Quyền của bản ký và khả năng đọc/ghi trên thiết bị vẫn được kiểm tra khi thực hiện thao tác; không phải mọi build đều đã được thử trên máy thật.")
                 }
             }
             .tint(AppTheme.accent)
             .navigationTitle(language.text("settings.title"))
             .navigationBarTitleDisplayMode(.inline)
-            .sheet(isPresented: $showContainerScanHistory) {
-                NavigationStack {
-                    ContainerScanProgressView(progress: ContainerScanProgress.shared)
-                        .toolbar {
-                            ToolbarItem(placement: .navigationBarTrailing) {
-                                Button("Xong") { showContainerScanHistory = false }
-                            }
-                        }
-                }
-            }
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button(language.text("common.done")) { dismiss() }
@@ -143,7 +89,4 @@ struct SettingsView: View {
         AppUpdateChecker.currentVersion
     }
 
-    private func versionLabel(_ version: ExploitSupportPolicy.VerifiedBuild) -> String {
-        "\(version.label) · \(version.build)"
-    }
 }

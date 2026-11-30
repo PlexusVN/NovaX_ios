@@ -263,12 +263,12 @@ struct FeaturePatchOperationProgress: Equatable, Sendable {
         var message: String {
             switch self {
             case .waiting: return "Đang chờ thao tác trước hoàn tất…"
-            case .download: return "Đang tải và xác minh dữ liệu bảo mật…"
+            case .download: return "Đang chuẩn bị chức năng…"
             case .decode: return "Đang kiểm tra dữ liệu chức năng…"
-            case .target: return "Đang xác minh thư mục ứng dụng đích…"
+            case .target: return "Đang kiểm tra chức năng…"
             case .access: return "Đang kiểm tra kết nối và quyền truy cập…"
-            case .write: return "Đang ghi và xác minh dữ liệu. Vui lòng giữ app hoạt động."
-            case .restore: return "Đang khôi phục và xác minh dữ liệu. Vui lòng giữ app hoạt động."
+            case .write: return "Đang hoàn tất. Vui lòng giữ Astra hoạt động."
+            case .restore: return "Đang tắt chức năng. Vui lòng giữ Astra hoạt động."
             }
         }
         var canCancel: Bool { self != .write && self != .restore }
@@ -427,7 +427,18 @@ final class FeaturePatchService: ObservableObject {
     private var catalogApplications: CatalogPatchApplicationRegistry {
         CatalogPatchApplicationRegistry(defaults: .standard, directory: try? PatchProjectLibrary.backupRootURL())
     }
-    @Published private(set) var applicationRevision: UInt64 = 0
+    @Published private(set) var applicationRevision: UInt64 = 0 {
+        didSet {
+            displayRefreshRevision &+= 1
+            displayStates = [:]
+        }
+    }
+    private struct DisplayState: Sendable {
+        let state: PatchApplicationState
+        let pendingRestore: Bool
+    }
+    @Published private var displayStates: [String: DisplayState] = [:]
+    private var displayRefreshRevision: UInt64 = 0
     private var catalogSyncRevision: UInt64 = 0
     private var catalogAuthenticationRevision: UInt64?
     private var catalogSyncTask: (id: UUID, authenticationRevision: UInt64, task: Task<Void, Never>)?
@@ -587,6 +598,8 @@ final class FeaturePatchService: ObservableObject {
         categories = []; patches = []
         categoryImageCache = [:]
         patchImageCache = [:]
+        displayRefreshRevision &+= 1
+        displayStates = [:]
         catalogError = nil
         isLoading = false
     }
@@ -645,11 +658,17 @@ final class FeaturePatchService: ObservableObject {
 
             // Preserve old slug associations before adopting renamed metadata.
             for previous in patches { _ = patchStorageSlug(previous) }
+            for incoming in response.patches { _ = patchStorageSlug(incoming) }
             categories = response.categories
             patches = response.patches
             catalogAuthenticationRevision = authRevision
-            preloadCategoryImages()
-            preloadPatchImages()
+            // Publish the catalog before scheduling its snapshot. A view task
+            // started during login must never replace new states with an old
+            // or empty catalog snapshot and leave the controls waiting forever.
+            applicationRevision &+= 1
+            await refreshDisplayStates(for: response.patches)
+            guard !Task.isCancelled, auth.authState == .verified,
+                  auth.authenticationRevision == authRevision, catalogSyncRevision == syncRevision else { return }
             print("[FeaturePatch] sync OK: \(categories.count) categories, \(patches.count) patches")
 
             // Images are decorative and must not delay authenticated target
@@ -1058,13 +1077,78 @@ final class FeaturePatchService: ObservableObject {
         }
     }
 
+    // SwiftUI reads memory only. Journal discovery/decoding is performed once
+    // on a worker after catalog changes or a completed operation.
+    func displayApplicationState(_ patch: PatchItem) -> PatchApplicationState {
+        displayStates[Self.catalogStorageIdentity(patchID: patch.id, variant: patch.artifactVariant)]?.state ?? .off
+    }
+
+    func isDisplayPendingRestore(_ patch: PatchItem) -> Bool {
+        displayStates[Self.catalogStorageIdentity(patchID: patch.id, variant: patch.artifactVariant)]?.pendingRestore ?? false
+    }
+
+    func isDisplayToggleOn(_ patch: PatchItem) -> Bool {
+        displayApplicationState(patch).requiresRestore && !isDisplayPendingRestore(patch)
+    }
+
+    func isDisplayStateReady(_ patch: PatchItem) -> Bool {
+        displayStates[Self.catalogStorageIdentity(patchID: patch.id, variant: patch.artifactVariant)] != nil
+    }
+
+    func refreshDisplayStates() async {
+        await refreshDisplayStates(for: patches)
+    }
+
+    private func refreshDisplayStates(for items: [PatchItem]) async {
+        displayRefreshRevision &+= 1
+        let revision = displayRefreshRevision
+        let states = await Task.detached(priority: .userInitiated) {
+            var result: [String: DisplayState] = [:]
+            let defaults = UserDefaults.standard
+            let root = try? PatchProjectLibrary.backupRootURL()
+            let registry = CatalogPatchApplicationRegistry(defaults: defaults, directory: root)
+            for patch in items {
+                if Task.isCancelled { return result }
+                let identity = Self.catalogStorageIdentity(patchID: patch.id, variant: patch.artifactVariant)
+                let projectID = registry.projectID(for: identity)
+                let state = registry.state(for: identity) { id in
+                    guard let root else { return .recoveryRequired }
+                    do {
+                        return PatchEngineApplicationStore.reconcile(
+                            record: try PatchEngineApplicationStore(backupRoot: root).read(id),
+                            journal: PatchTransaction.latestRecordedApplicationState(projectID: id, backupRoot: root),
+                            legacyAirLift: defaults.bool(forKey: "airlift.applied.\(id.uuidString)"))
+                    } catch { return .recoveryRequired }
+                }
+                let binding: String
+                if let projectID, let root {
+                    if let receipt = PatchTransaction.latestReceipt(projectID: projectID, backupRoot: root) {
+                        binding = projectID.uuidString + ":journal:" + receipt.id.uuidString
+                    } else {
+                        let record = try? PatchEngineApplicationStore(backupRoot: root).read(projectID)
+                        if let journalID = record?.journalID {
+                            binding = projectID.uuidString + ":journal:" + journalID.uuidString
+                        } else {
+                            binding = projectID.uuidString + ":operation:" + (record?.operationID.uuidString ?? "unknown-operation")
+                        }
+                    }
+                } else { binding = "unresolved" }
+                result[identity] = DisplayState(state: state,
+                    pendingRestore: state.requiresRestore && registry.isDisabledWithoutRestore(identity, binding: binding))
+            }
+            return result
+        }.value
+        guard revision == displayRefreshRevision, !Task.isCancelled else { return }
+        displayStates = states
+    }
+
     func isPatchDownloaded(_ patch: PatchItem) -> Bool {
         false // protected plaintext is never retained as a reusable download
     }
 
     // MARK: - Cache Paths
 
-    static func catalogStorageIdentity(patchID: Int, variant: String?) -> String {
+    nonisolated static func catalogStorageIdentity(patchID: Int, variant: String?) -> String {
         let value = variant ?? "legacy"
         let target: String
         if value.hasPrefix("bundle:") {
@@ -1121,27 +1205,25 @@ final class FeaturePatchService: ObservableObject {
     }
 
     func categoryImage(for categoryId: Int) -> UIImage? {
-        if let memoryImage = categoryImageCache[categoryId] {
-            return memoryImage
-        }
-        let localURL = localCategoryImageURL(for: categoryId)
-        if FileManager.default.fileExists(atPath: localURL.path),
-           let diskImage = UIImage(contentsOfFile: localURL.path) {
-            categoryImageCache[categoryId] = diskImage
-            return diskImage
-        }
-        return nil
+        categoryImageCache[categoryId]
     }
 
     func preloadCategoryImages() {
-        for cat in categories {
-            _ = categoryImage(for: cat.id)
-        }
+        // Decorative loading is owned by the single catalog image task.
     }
 
     func preloadPatchImages() {
-        for patch in patches {
-            _ = cachedImage(for: patch)
+        // Rendering never performs disk I/O or starts duplicate image tasks.
+    }
+
+    nonisolated private static func preparedThumbnail(_ image: UIImage) -> UIImage {
+        let longest = max(image.size.width, image.size.height)
+        guard longest > 0 else { return image }
+        let ratio = min(1, 160 / longest)
+        let size = CGSize(width: image.size.width * ratio, height: image.size.height * ratio)
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
         }
     }
 
@@ -1154,8 +1236,10 @@ final class FeaturePatchService: ObservableObject {
             if categoryImageCache[category.id] != nil {
                 return
             }
-            if FileManager.default.fileExists(atPath: localURL.path),
-               let diskImage = UIImage(contentsOfFile: localURL.path) {
+            let diskImage = await Task.detached(priority: .utility) {
+                UIImage(contentsOfFile: localURL.path).map(Self.preparedThumbnail)
+            }.value
+            if !Task.isCancelled, let diskImage {
                 categoryImageCache[category.id] = diskImage
                 return
             }
@@ -1164,9 +1248,15 @@ final class FeaturePatchService: ObservableObject {
         guard let remoteURL = fullImageURL(for: category.imageUrl) else { return }
         do {
             let (data, response) = try await pinnedSession.data(from: remoteURL)
-            if !Task.isCancelled, let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-               let image = UIImage(data: data) {
-                try? data.write(to: localURL)
+            guard !Task.isCancelled, let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode), data.count <= 8 * 1024 * 1024 else { return }
+            let decoded = await Task.detached(priority: .utility) { () -> UIImage? in
+                guard let image = UIImage(data: data) else { return nil }
+                let thumbnail = Self.preparedThumbnail(image)
+                try? data.write(to: localURL, options: .atomic)
+                return thumbnail
+            }.value
+            if !Task.isCancelled, let image = decoded {
                 defaults.set(category.imageUrl, forKey: "cat_img_url_\(category.id)")
                 categoryImageCache[category.id] = image
                 print("[FeaturePatch] category image downloaded & cached: \(category.name) (ID: \(category.id))")
@@ -1185,8 +1275,10 @@ final class FeaturePatchService: ObservableObject {
             if patchImageCache[patch.id] != nil {
                 return
             }
-            if FileManager.default.fileExists(atPath: localURL.path),
-               let diskImage = UIImage(contentsOfFile: localURL.path) {
+            let diskImage = await Task.detached(priority: .utility) {
+                UIImage(contentsOfFile: localURL.path).map(Self.preparedThumbnail)
+            }.value
+            if !Task.isCancelled, let diskImage {
                 patchImageCache[patch.id] = diskImage
                 return
             }
@@ -1195,9 +1287,15 @@ final class FeaturePatchService: ObservableObject {
         guard let remoteURL = fullImageURL(for: patch.imageUrl) else { return }
         do {
             let (data, response) = try await pinnedSession.data(from: remoteURL)
-            if !Task.isCancelled, let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-               let image = UIImage(data: data) {
-                try? data.write(to: localURL)
+            guard !Task.isCancelled, let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode), data.count <= 8 * 1024 * 1024 else { return }
+            let decoded = await Task.detached(priority: .utility) { () -> UIImage? in
+                guard let image = UIImage(data: data) else { return nil }
+                let thumbnail = Self.preparedThumbnail(image)
+                try? data.write(to: localURL, options: .atomic)
+                return thumbnail
+            }.value
+            if !Task.isCancelled, let image = decoded {
                 defaults.set(patch.imageUrl, forKey: "patch_img_url_\(patch.id)")
                 patchImageCache[patch.id] = image
                 print("[FeaturePatch] patch image downloaded & cached: \(patch.name) (ID: \(patch.id))")
@@ -1210,28 +1308,7 @@ final class FeaturePatchService: ObservableObject {
     // MARK: - Patch Image Retrieval
 
     func cachedImage(for patch: PatchItem) -> UIImage? {
-        // 1. Ưu tiên số 1: Ảnh đại diện riêng của chức năng (nếu có trong memory hoặc đĩa)
-        if let memoryImage = patchImageCache[patch.id] {
-            return memoryImage
-        }
-        let localURL = localImageURL(patch)
-        if FileManager.default.fileExists(atPath: localURL.path),
-           let diskImage = UIImage(contentsOfFile: localURL.path) {
-            patchImageCache[patch.id] = diskImage
-            return diskImage
-        }
-        let legacyURL = cachePath(for: patch).appendingPathComponent("image.jpg")
-        if FileManager.default.fileExists(atPath: legacyURL.path),
-           let diskImage = UIImage(contentsOfFile: legacyURL.path) {
-            patchImageCache[patch.id] = diskImage
-            return diskImage
-        }
-
-        // 2. Dự phòng: Nếu chức năng chưa có ảnh riêng thì dùng ảnh của Danh mục
-        if let catImage = categoryImage(for: patch.categoryId) {
-            return catImage
-        }
-        return nil
+        patchImageCache[patch.id] ?? categoryImageCache[patch.categoryId]
     }
 
     // MARK: - NovaX Native Patch Menu

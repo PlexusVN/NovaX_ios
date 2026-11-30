@@ -1,11 +1,11 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 private func userFacingFeatureText(_ raw: String, fallback: String) -> String {
-    let hiddenTerms = [".3105", "3105", "patch", "file", "tệp"]
-    let cleaned = hiddenTerms.reduce(raw) { value, term in
-        value.replacingOccurrences(of: term, with: "", options: .caseInsensitive)
-    }
+    // Catalog labels are presentation data. Technical paths/URLs and names of
+    // internal storage formats never belong in the customer interface.
+    guard !raw.contains("/"), !raw.contains("\\"), !raw.contains("://") else { return fallback }
+    let cleaned = raw.replacingOccurrences(of: #"(?i)(?:\.3105|\b3105\b|\bpatch\b|\bfile\b|\btệp\b)"#,
+        with: "", options: .regularExpression)
     let normalized = cleaned
         .split(whereSeparator: { $0.isWhitespace })
         .joined(separator: " ")
@@ -21,15 +21,6 @@ struct FeaturesView: View {
     @State private var showCategoryPicker = false
     @State private var activeToast: ToastInfo?
     @State private var contentVisible = false
-    @State private var recoveryBusy = false
-    @State private var showingRecoveryImport = false
-    @State private var backupPassword = ""
-    @State private var backupPrompt = false
-    @State private var exportTarget: CatalogRecoveryItem?
-    @State private var importURL: URL?
-    @State private var shareBackup: RecoveryShareRequest?
-    @State private var changedRecoveryTarget: CatalogRecoveryItem?
-    @State private var showingChangedRecovery = false
 
     var body: some View {
         NavigationStack {
@@ -37,9 +28,8 @@ struct FeaturesView: View {
                 GamingBackdrop()
 
                 ScrollView {
-                    VStack(spacing: 20) {
+                    LazyVStack(spacing: 20) {
                         categoryPanel
-                        recoveryPanel
                         patchPanel
                     }
                     .padding(.horizontal, 16)
@@ -76,8 +66,6 @@ struct FeaturesView: View {
                 if !service.categories.contains(where: { $0.id == selectedCategoryID }), let first = service.categories.first {
                     selectedCategoryID = first.id
                 }
-                service.preloadCategoryImages()
-                service.preloadPatchImages()
                 withAnimation(.easeOut(duration: 0.42)) {
                     contentVisible = true
                 }
@@ -86,34 +74,10 @@ struct FeaturesView: View {
                 if !categories.contains(where: { $0.id == selectedCategoryID }) {
                     selectedCategoryID = categories.first?.id
                 }
-                service.preloadCategoryImages()
-                service.preloadPatchImages()
             })
-            .onChange(of: service.patches, perform: { _ in
-                service.preloadPatchImages()
-            })
+            .task(id: service.applicationRevision) { await service.refreshDisplayStates() }
         }
         .glassToast(toast: $activeToast)
-        .sheet(item: $shareBackup) { request in RecoveryActivityView(url: request.url) }
-        .fileImporter(isPresented: $showingRecoveryImport, allowedContentTypes: [.data]) { result in
-            do { importURL = try result.get(); exportTarget = nil; backupPassword = ""; backupPrompt = true }
-            catch { activeToast = ToastInfo(title: "Chưa chọn bản sao lưu", message: error.localizedDescription, isSuccess: false) }
-        }
-        .alert(importURL == nil ? "Mật khẩu bản sao lưu" : "Mở bản sao lưu", isPresented: $backupPrompt) {
-            SecureField("Ít nhất 10 ký tự", text: $backupPassword)
-            Button("Tiếp tục") { processRecoveryArchive() }
-            Button("Hủy", role: .cancel) { importURL = nil; exportTarget = nil; backupPassword = "" }
-        } message: {
-            Text("Lưu file và nhớ mật khẩu ở ngoài Astra. Sau khi xóa ứng dụng, chỉ bản sao lưu đã xuất mới có thể lấy lại dữ liệu trước khi bật.")
-        }
-        .confirmationDialog("File game đã thay đổi", isPresented: $showingChangedRecovery) {
-            Button("Khôi phục bằng bản sao lưu cũ", role: .destructive) {
-                if let item = changedRecoveryTarget { restoreRecovery(item, allowChangedTargets: true) }
-            }
-            Button("Giữ file hiện tại", role: .cancel) { changedRecoveryTarget = nil }
-        } message: {
-            Text("Game hoặc công cụ khác có thể đã cập nhật file. Bản sao lưu cũ có thể không phù hợp với phiên bản game hiện tại.")
-        }
         .overlay {
             if showCategoryPicker {
                 ZStack {
@@ -136,74 +100,6 @@ struct FeaturesView: View {
 
     // MARK: - Category Panel
 
-    private var recoveryPanel: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Khôi phục & sao lưu").font(.headline)
-            Text("Tắt và khôi phục các chức năng trước khi xóa Astra. Sao lưu trong ứng dụng sẽ mất khi gỡ cài đặt; hãy xuất bản sao lưu cần giữ ra Tệp.")
-                .font(.caption).foregroundColor(AppTheme.gamingTextSecondary)
-            ForEach(service.recoveryItems) { item in
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(item.name).font(.subheadline)
-                    HStack {
-                        Button("Khôi phục file") { restoreRecovery(item) }
-                        Spacer()
-                        Button("Xuất sao lưu") {
-                            exportTarget = item; importURL = nil; backupPassword = ""; backupPrompt = true
-                        }
-                    }.font(.caption)
-                }.padding(.vertical, 5)
-            }
-            Button("Nhập bản sao lưu đã xuất") { showingRecoveryImport = true }
-                .font(.subheadline)
-        }
-        .disabled(recoveryBusy || service.patchOperation != nil)
-        .padding(16)
-        .foregroundColor(AppTheme.gamingText)
-        .background(RoundedRectangle(cornerRadius: 18).fill(AppTheme.gamingSurface.opacity(0.65)))
-    }
-
-    private func restoreRecovery(_ item: CatalogRecoveryItem, allowChangedTargets: Bool = false) {
-        guard !recoveryBusy else { return }
-        recoveryBusy = true
-        Task { @MainActor in
-            defer { recoveryBusy = false }
-            do {
-                try await service.restoreRecoveryItem(item, auth: authManager, allowChangedTargets: allowChangedTargets)
-                activeToast = ToastInfo(title: "Đã khôi phục", message: "Đã kiểm tra dữ liệu sau khi khôi phục bản sao lưu.", isSuccess: true)
-            } catch PatchPackageError.restoreTargetsChanged {
-                changedRecoveryTarget = item; showingChangedRecovery = true
-            } catch {
-                activeToast = ToastInfo(title: "Chưa thể khôi phục", message: error.localizedDescription, isSuccess: false)
-            }
-        }
-    }
-
-    private func processRecoveryArchive() {
-        let password = backupPassword
-        let selectedImport = importURL
-        let selectedExport = exportTarget
-        backupPassword = ""; importURL = nil; exportTarget = nil
-        guard password.utf8.count >= 10 else {
-            activeToast = ToastInfo(title: "Mật khẩu chưa đủ dài", message: "Dùng mật khẩu ít nhất 10 ký tự để bảo vệ bản sao lưu.", isSuccess: false)
-            return
-        }
-        recoveryBusy = true
-        Task { @MainActor in
-            defer { recoveryBusy = false }
-            do {
-                if let selectedImport {
-                    try await service.importRecovery(from: selectedImport, password: password)
-                    activeToast = ToastInfo(title: "Đã nhập bản sao lưu", message: "Chọn Khôi phục file để kiểm tra và áp dụng lại dữ liệu gốc.", isSuccess: true)
-                } else if let selectedExport {
-                    let url = try await service.exportRecoveryItem(selectedExport, password: password)
-                    shareBackup = RecoveryShareRequest(url: url)
-                }
-            } catch {
-                activeToast = ToastInfo(title: "Không mở được bản sao lưu", message: "Kiểm tra mật khẩu, dung lượng và bảo đảm chưa có lịch sử khôi phục cùng mục trên máy. \(error.localizedDescription)", isSuccess: false)
-            }
-        }
-    }
-
     private var categoryPanel: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
@@ -225,7 +121,7 @@ struct FeaturesView: View {
                             ProgressView()
                                 .tint(AppTheme.gamingBlueBright)
                         }
-                        Text(protectedDownloads.accessNotice ?? "Đang chuẩn bị...")
+                        Text(protectedDownloads.accessNotice == nil ? "Đang chuẩn bị..." : "Chưa thể tải danh mục. Hãy thử lại sau.")
                             .font(.system(size: 12, design: .monospaced))
                             .foregroundColor(AppTheme.gamingText.opacity(protectedDownloads.accessNotice == nil ? 0.3 : 0.8))
                             .multilineTextAlignment(.center)
@@ -352,7 +248,7 @@ struct FeaturesView: View {
             Divider().background(Color.white.opacity(0.1))
 
             ScrollView {
-                VStack(spacing: 12) {
+                LazyVStack(spacing: 12) {
                     ForEach(service.categories) { cat in
                         Button {
                             Haptics.selection()
@@ -548,7 +444,7 @@ struct FeaturesView: View {
             Text(service.catalogError == nil ? "Chưa có chức năng nào" : "Không thể tải danh sách chức năng")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundColor(AppTheme.gamingText.opacity(0.5))
-            Text(service.catalogError ?? "Đang chuẩn bị chức năng...")
+            Text(service.catalogError == nil ? "Đang chuẩn bị chức năng..." : "Hãy kiểm tra kết nối rồi thử tải lại.")
                 .font(.system(size: 12, design: .monospaced))
                 .foregroundColor(AppTheme.gamingText.opacity(0.25))
                 .multilineTextAlignment(.center)
@@ -579,9 +475,10 @@ struct PatchCardView: View {
     let patch: PatchItem
     @ObservedObject var service: FeaturePatchService
     @ObservedObject var auth: AuthManager
-    private var applicationState: PatchApplicationState { service.patchApplicationState(patch) }
-    private var isApplied: Bool { service.isPatchToggleOn(patch) }
-    private var isRecoveryPending: Bool { service.isPatchDisabledPendingRestore(patch) }
+    private var applicationState: PatchApplicationState { service.displayApplicationState(patch) }
+    private var isApplied: Bool { service.isDisplayToggleOn(patch) }
+    private var isRecoveryPending: Bool { service.isDisplayPendingRestore(patch) }
+    private var isStateReady: Bool { service.isDisplayStateReady(patch) }
     @State private var isSubmitting = false
     @State private var operationTask: Task<Void, Never>?
     private var operationProgress: FeaturePatchOperationProgress? {
@@ -590,7 +487,6 @@ struct PatchCardView: View {
     }
     private var isWorking: Bool { isSubmitting || operationProgress != nil }
     @Binding var activeToast: ToastInfo?
-    @State private var glowPulse = false
     @State private var showRestoreConfirmation = false
 
     var body: some View {
@@ -607,7 +503,7 @@ struct PatchCardView: View {
                     Circle()
                         .fill(isApplied ? AppTheme.statusSuccess : AppTheme.gamingTextSecondary)
                         .frame(width: 6, height: 6)
-                    Text(isRecoveryPending ? "Đã tắt · File chưa khôi phục" : (applicationState == .recoveryRequired ? "Cần khôi phục" : (isApplied ? "Chức năng đang bật" : "Sẵn sàng")))
+                    Text(!isStateReady ? "Đang kiểm tra..." : (isRecoveryPending ? "Đã tắt · Cần kiểm tra" : (applicationState == .recoveryRequired ? "Cần kiểm tra" : (isApplied ? "Chức năng đang bật" : "Sẵn sàng"))))
                         .font(.system(size: 10, weight: .semibold, design: .rounded))
                 }
                 .foregroundColor(isApplied ? AppTheme.statusSuccess : AppTheme.gamingTextSecondary)
@@ -626,7 +522,7 @@ struct PatchCardView: View {
                     }
                 }
                 if isRecoveryPending {
-                    Button("Thử khôi phục file") { togglePatch(restoreOnly: true) }
+                    Button("Thử hoàn tất") { togglePatch(restoreOnly: true) }
                         .font(.system(size: 10, weight: .semibold, design: .rounded))
                         .foregroundColor(AppTheme.gamingBlueBright)
                         .disabled(isWorking || service.patchOperation != nil)
@@ -660,38 +556,27 @@ struct PatchCardView: View {
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .fill(
                             LinearGradient(
-                                colors: [AppTheme.gamingBlueBright.opacity(glowPulse ? 0.08 : 0.02), AppTheme.gamingViolet.opacity(glowPulse ? 0.06 : 0.01)],
+                                colors: [AppTheme.gamingBlueBright.opacity(0.05), AppTheme.gamingViolet.opacity(0.03)],
                                 startPoint: .topLeading,
                                 endPoint: .bottomTrailing
                             )
                         )
-                        .animation(.easeInOut(duration: 2).repeatForever(autoreverses: true), value: glowPulse)
                 }
             }
             .shadow(color: isApplied ? AppTheme.gamingBlueBright.opacity(0.25) : .clear, radius: 16, y: 4)
         )
-        .onAppear {
-            if isApplied { startGlow() }
-        }
-        .onChange(of: isApplied) { applied in
-            if applied { startGlow() } else { glowPulse = false }
-        }
         .onChange(of: operationProgress?.message) { message in
             guard let message, isWorking else { return }
             activeToast = ToastInfo(title: "Đang xử lý chức năng", message: message, isSuccess: true)
         }
-        .confirmationDialog("Khôi phục bằng bản sao lưu trước lần bật?", isPresented: $showRestoreConfirmation) {
-            Button("Khôi phục bản sao lưu cũ", role: .destructive) {
+        .confirmationDialog("Hoàn tất tắt chức năng?", isPresented: $showRestoreConfirmation) {
+            Button("Tiếp tục tắt", role: .destructive) {
                 togglePatch(restoreOnly: true, allowChangedTargets: true)
             }
-            Button("Giữ file hiện tại", role: .cancel) {}
+            Button("Hủy", role: .cancel) {}
         } message: {
-            Text("Nếu game đã cập nhật hoặc file đã bị công cụ khác thay đổi, bản sao lưu cũ có thể không phù hợp. Dữ liệu hiện tại chỉ bị thay khi bạn xác nhận.")
+            Text("Ứng dụng đích có thể đã cập nhật. Tiếp tục có thể khiến ứng dụng đó cần kiểm tra lại trước khi sử dụng.")
         }
-    }
-
-    private func startGlow() {
-        glowPulse = true
     }
 
     // MARK: - Patch Image
@@ -782,14 +667,14 @@ struct PatchCardView: View {
                 .animation(.spring(response: 0.35, dampingFraction: 0.65), value: isApplied)
             }
             .buttonStyle(GamingPressButtonStyle(scale: 0.95))
-            .disabled(service.patchOperation != nil)
+            .disabled(service.patchOperation != nil || !isStateReady)
         }
     }
 
     // MARK: - Actions
 
     private func togglePatch(restoreOnly: Bool = false, allowChangedTargets: Bool = false) {
-        guard !isWorking, service.patchOperation == nil else { return }
+        guard !isWorking, isStateReady, service.patchOperation == nil else { return }
         if restoreOnly && !allowChangedTargets { showRestoreConfirmation = true; return }
         Haptics.medium()
         isSubmitting = true
@@ -808,10 +693,10 @@ struct PatchCardView: View {
                         allowChangedTargets: allowChangedTargets)
                     if outcome == .restored { Haptics.success() } else { Haptics.medium() }
                     activeToast = ToastInfo(
-                        title: outcome == .restored ? "Tắt chức năng thành công" : "Đã tắt · File chưa khôi phục",
+                        title: outcome == .restored ? "Tắt chức năng thành công" : "Đã tắt · Cần kiểm tra",
                         message: outcome == .restored
-                            ? "Đã khôi phục dữ liệu đã sao lưu trước lần áp dụng này."
-                            : "Công tắc đã tắt trong Astra. File game chưa được khôi phục nên có thể vẫn còn tác dụng. Bản sao lưu được giữ lại; hãy chọn Thử khôi phục file để thử lại.",
+                            ? "Chức năng đã tắt."
+                            : "Công tắc đã tắt nhưng thao tác chưa hoàn tất nên chức năng có thể vẫn còn tác dụng. Chọn Thử hoàn tất để thử lại.",
                         isSuccess: outcome == .restored)
                 } else {
                     try await service.applyPatch(patch, auth: auth)
@@ -823,8 +708,11 @@ struct PatchCardView: View {
                 let wasCancelled = underlying is CancellationError || (underlying as? URLError)?.code == .cancelled
                 if wasCancelled { Haptics.soft() } else { Haptics.error() }
                 let errorTitle = wasCancelled ? "Đã dừng thao tác" : (targetIsApplied ? "Không thể tắt chức năng" : "Không thể bật chức năng")
-                let shortMsg = (error as? LocalizedError)?.errorDescription
-                    ?? "Không thể hoàn tất thao tác (mã \((error as NSError).code))."
+                let diagnosticMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                let supportCode = (error as? PatchOperationError)?.stage.rawValue
+                let shortMsg = wasCancelled ? "Thao tác đã dừng."
+                    : "Chưa thể hoàn tất thao tác. Hãy giữ Astra hoạt động rồi thử lại."
+                        + (supportCode.map { " Mã hỗ trợ: \($0)." } ?? "")
 
                 var fullLog = """
                 Astra Error · \(targetIsApplied ? "Tắt chức năng thất bại" : "Bật chức năng thất bại")
@@ -832,7 +720,7 @@ struct PatchCardView: View {
                 Target: \(patch.artifactVariant ?? "default")
                 ID: \(patch.id)
                 Lỗi: \((error as NSError).domain) (\((error as NSError).code))
-                Mô tả: \(shortMsg)
+                Mô tả: \(diagnosticMessage)
                 Chi tiết: \(error.localizedDescription)
                 Underlying: \(underlying)
                 iOS: \(AppInfo.osVersion) (\(AppInfo.osBuild))
@@ -845,8 +733,7 @@ struct PatchCardView: View {
                 activeToast = ToastInfo(
                     title: errorTitle,
                     message: shortMsg,
-                    isSuccess: false,
-                    copyText: wasCancelled ? nil : fullLog)
+                    isSuccess: false)
 
                 if !wasCancelled {
                     ClientErrorReporter.shared.report(
@@ -862,17 +749,3 @@ struct PatchCardView: View {
 
 }
 
-private struct RecoveryShareRequest: Identifiable {
-    let id = UUID()
-    let url: URL
-}
-
-private struct RecoveryActivityView: UIViewControllerRepresentable {
-    let url: URL
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-        controller.completionWithItemsHandler = { _, _, _, _ in try? FileManager.default.removeItem(at: url) }
-        return controller
-    }
-    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
-}

@@ -9,6 +9,58 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+private func airLiftPairingStatusText(_ status: AirLiftPairingManager.PairingStatus) -> String {
+    switch status {
+    case .ready, .verified: return "Cấu hình kết nối hợp lệ"
+    case .revoked: return "Cần thiết lập lại"
+    case .missing: return "Chưa có cấu hình kết nối"
+    case .invalid: return "Cấu hình kết nối không hợp lệ"
+    case .pairing: return "Đang thiết lập kết nối…"
+    case .waitingSettings: return "Chờ ghép đôi từ Cài đặt…"
+    case .verifying: return "Đang kiểm tra kết nối…"
+    }
+}
+
+private func airLiftTunnelStatusText(_ status: AirLiftTunnelManager.TunnelStatus) -> String {
+    switch status {
+    case .connected: return "LocalDevVPN đã kết nối"
+    case .connecting: return "Đang mở LocalDevVPN…"
+    case .checking: return "Đang kiểm tra LocalDevVPN…"
+    case .disconnecting: return "Đang cập nhật kết nối…"
+    case .disconnected: return "LocalDevVPN chưa sẵn sàng"
+    case .invalid: return "Chưa cài LocalDevVPN"
+    }
+}
+
+private func airLiftServiceStatusText(_ status: AirLiftTunnelManager.ServiceStatus) -> String {
+    switch status {
+    case .unavailable: return "Chưa kiểm tra kết nối"
+    case .checking: return "Đang kiểm tra kết nối…"
+    case .routeReady, .reachable: return "Đã nhận diện kết nối"
+    case .unreachable: return "Chưa nhận được phản hồi"
+    }
+}
+
+private func airLiftEngineStatusText(_ state: AirTrafficProtocolClient.EngineHealthState) -> String {
+    switch state {
+    case .healthy: return "Kết nối đã sẵn sàng"
+    case .checking: return "Đang kiểm tra kết nối…"
+    case .error: return "Chưa thể xác minh kết nối. Hãy kiểm tra và thử lại."
+    case .idle: return "Chưa kiểm tra kết nối"
+    }
+}
+
+private func airLiftConnectionNotice(_ message: String?) -> String {
+    let normalized = (message ?? "").lowercased()
+    if normalized.contains("đã xóa") || normalized.contains("đã xoá") {
+        return "Đã xóa cấu hình kết nối."
+    }
+    if normalized.contains("thành công") && !normalized.contains("không thành công") {
+        return "Đã hoàn tất thiết lập kết nối."
+    }
+    return "Vui lòng kiểm tra trạng thái kết nối và thử lại."
+}
+
 // MARK: - Cyberpunk OLED Dashboard Card (For DashboardView & ProfileView)
 
 struct AirLiftDashboardCard: View {
@@ -32,8 +84,8 @@ struct AirLiftDashboardCard: View {
         VStack(alignment: .leading, spacing: 14) {
             dashboardHeader
             transportStatus
-            if let error = tunnelManager.lastErrorMessage, !error.isEmpty {
-                Text(error)
+            if tunnelManager.lastErrorMessage?.isEmpty == false {
+                Text("Chưa thể kết nối. Hãy kiểm tra LocalDevVPN và thử lại.")
                     .font(.system(size: 9, design: .monospaced))
                     .foregroundColor(AppTheme.statusError)
                     .fixedSize(horizontal: false, vertical: true)
@@ -77,7 +129,7 @@ struct AirLiftDashboardCard: View {
         .alert(isPresented: $pairingManager.showAlert) {
             Alert(
                 title: Text("Thông báo AirLift"),
-                message: Text(pairingManager.alertMessage ?? ""),
+                message: Text(airLiftConnectionNotice(pairingManager.alertMessage)),
                 dismissButton: .default(Text("Đóng"))
             )
         }
@@ -87,7 +139,7 @@ struct AirLiftDashboardCard: View {
                 Task { await pairingManager.pairDirectlyOnDevice() }
             }
         } message: {
-            Text("Astra sẽ chạy RPPairing host thật và phát Bonjour. Sau đó mở Cài đặt › Quyền riêng tư & Bảo mật › Chế độ nhà phát triển, chọn Pair with Astra và nhập PIN hiển thị trong ứng dụng.")
+            Text("Mở Cài đặt › Quyền riêng tư & Bảo mật › Chế độ nhà phát triển, chọn Pair with Astra và nhập PIN hiển thị trong ứng dụng.")
         }
         .task {
             if storageCoordinator.isAirLiftActive {
@@ -107,7 +159,7 @@ struct AirLiftDashboardCard: View {
                 .font(.system(size: 14, weight: .bold))
                 .foregroundColor(AppTheme.ink)
 
-            Text("AIRLIFT TRANSPORT CHECK")
+            Text("KIỂM TRA KẾT NỐI")
                 .font(.system(size: 13, weight: .black, design: .monospaced))
                 .foregroundColor(AppTheme.ink)
                 .tracking(0.5)
@@ -131,7 +183,7 @@ struct AirLiftDashboardCard: View {
         HStack(spacing: 6) {
             Image(systemName: tunnelManager.isOperational ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
                 .foregroundColor(tunnelManager.isOperational ? AppTheme.statusSuccess : AppTheme.statusError)
-            Text(tunnelManager.isOperational ? "Đã phát hiện route LocalDevVPN" : tunnelManager.serviceStatus.rawValue)
+            Text(tunnelManager.isOperational ? "LocalDevVPN đã kết nối" : airLiftServiceStatusText(tunnelManager.serviceStatus))
                 .font(.system(size: 10, weight: .medium, design: .monospaced))
                 .foregroundColor(tunnelManager.isOperational ? AppTheme.statusSuccess : AppTheme.statusError)
             Spacer()
@@ -176,7 +228,7 @@ struct AirLiftDashboardCard: View {
                     Circle().fill(tunnelStatusColor).frame(width: 6, height: 6)
                     Text(tunnelManager.isOperational
                          ? "VPN đã kết nối"
-                         : tunnelManager.status.rawValue)
+                         : airLiftTunnelStatusText(tunnelManager.status))
                         .font(.system(size: 11, weight: .medium, design: .monospaced))
                         .foregroundColor(tunnelStatusColor)
                 }
@@ -214,10 +266,10 @@ struct AirLiftDashboardCard: View {
                         .foregroundColor(pairingStatusColor)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("AirTraffic Pairing")
+                    Text("Cấu hình kết nối")
                         .font(.system(size: 13, weight: .bold, design: .rounded))
                         .foregroundColor(AppTheme.ink)
-                    Text(pairingManager.status.rawValue)
+                    Text(airLiftPairingStatusText(pairingManager.status))
                         .font(.system(size: 11, weight: .medium, design: .monospaced))
                         .foregroundColor(pairingStatusColor)
                 }
@@ -272,7 +324,7 @@ struct AirLiftDashboardCard: View {
                     } else {
                         ProgressView().tint(AppTheme.statusInfo).scaleEffect(0.8)
                     }
-                    Text(pairingManager.bonjourStatusText)
+                    Text(pairingManager.isBroadcastingBonjour ? "Astra đang chờ ghép đôi" : "Đang chuẩn bị ghép đôi…")
                         .font(.system(size: 11, weight: .bold, design: .monospaced))
                         .foregroundColor(pairingManager.isBroadcastingBonjour ? AppTheme.statusSuccess : AppTheme.statusInfo)
                     Spacer()
@@ -432,7 +484,7 @@ struct AirLiftDashboardCard: View {
                 Haptics.light()
                 showDocumentPicker = true
             } label: {
-                Label("Nhập .plist", systemImage: "square.and.arrow.down")
+                Label("Nhập cấu hình kết nối", systemImage: "square.and.arrow.down")
                     .font(.system(size: 11, weight: .bold, design: .rounded))
                     .foregroundColor(AppTheme.statusInfo)
                     .frame(maxWidth: .infinity)
@@ -451,6 +503,7 @@ struct AirLiftDashboardCard: View {
                     pairingManager.deletePairingFile()
                 } label: {
                     Image(systemName: "trash.fill")
+                        .accessibilityLabel("Xóa cấu hình kết nối")
                         .font(.system(size: 11, weight: .bold))
                         .foregroundColor(AppTheme.statusError)
                         .padding(.horizontal, 10)
@@ -472,7 +525,7 @@ struct AirLiftDashboardCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("AirLift · Theo phiên bản iOS")
                     .font(.system(size: 13, weight: .bold, design: .rounded))
-                Text("Pairing, transport và canary được kiểm tra trước khi ghi")
+                Text("Kết nối được kiểm tra trước khi sử dụng")
                     .font(.system(size: 10))
                     .foregroundColor(AppTheme.grey500)
             }
@@ -491,7 +544,7 @@ struct AirLiftDashboardCard: View {
         if ExploitSupportPolicy.currentPairingMode == .onDeviceOrImportedFile {
             return "iPhone đã hủy ghép đôi trong Cài đặt. Bấm 'Pair trên máy' ở dưới để kết nối lại."
         }
-        return "File pairing đã hết hiệu lực. Hãy tạo file pairing mới trên máy tính rồi nhập lại vào Astra."
+        return "Cấu hình kết nối đã hết hiệu lực. Hãy tạo cấu hình mới trên máy tính rồi nhập lại vào Astra."
     }
 
     private var realAirLiftStatusView: some View {
@@ -535,10 +588,10 @@ struct AirLiftDashboardCard: View {
                     Circle()
                         .fill(airLiftRealStatusColor)
                         .frame(width: 7, height: 7)
-                    Text("Dịch vụ AirTraffic:")
+                    Text("Kết nối:")
                         .font(.system(size: 11, weight: .semibold, design: .rounded))
                         .foregroundColor(AppTheme.grey600)
-                    Text(airTrafficClient.engineHealthState.message)
+                    Text(airLiftEngineStatusText(airTrafficClient.engineHealthState))
                         .font(.system(size: 10, weight: .medium, design: .monospaced))
                         .foregroundColor(airLiftRealStatusColor)
                         .lineLimit(1)
@@ -551,18 +604,12 @@ struct AirLiftDashboardCard: View {
                     Text("Mức xác minh:")
                         .font(.system(size: 11, weight: .semibold, design: .rounded))
                         .foregroundColor(AppTheme.grey600)
-                    Text(airTrafficClient.verificationLevel.rawValue)
+                    Text(airTrafficClient.engineHealthState.isHealthy ? "Đã xác minh" : "Chưa xác minh")
                         .font(.system(size: 10, weight: .medium, design: .monospaced))
                         .foregroundColor(AppTheme.grey600)
                         .lineLimit(1)
                 }
 
-                if !airTrafficClient.lastLogLine.isEmpty {
-                    Text("Log: \(airTrafficClient.lastLogLine)")
-                        .font(.system(size: 9, design: .monospaced))
-                        .foregroundColor(AppTheme.grey400)
-                        .lineLimit(1)
-                }
             }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -589,7 +636,7 @@ struct AirLiftDashboardCard: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        Text(isAirLiftFullyReady ? "KẾT NỐI AIRLIFT ĐÃ XÁC THỰC" : "TRẠNG THÁI GHI FILE AIRLIFT")
+                        Text(isAirLiftFullyReady ? "KẾT NỐI ĐÃ XÁC THỰC" : "TRẠNG THÁI KẾT NỐI")
                             .font(.system(size: 12, weight: .black, design: .rounded))
                             .foregroundColor(isAirLiftFullyReady ? Color(hex: 0x065F46) : AppTheme.ink)
 
@@ -642,17 +689,17 @@ struct AirLiftDashboardCard: View {
                     detail: tunnelManager.isOperational ? "Đã kết nối" : "Chưa bật VPN"
                 )
                 readinessFactorRow(
-                    title: "Ghép đôi thiết bị (Pairing)",
+                    title: "Cấu hình kết nối",
                     isMet: pairingManager.status.isPaired && pairingManager.status != .revoked,
                     detail: pairingManager.status == .revoked ? "Đã bị hủy ghép đôi" : (pairingManager.status.isPaired ? "Hợp lệ" : "Chưa ghép đôi")
                 )
                 readinessFactorRow(
-                    title: "AirLift Engine (AirTraffic)",
+                    title: "Kết nối an toàn",
                     isMet: airTrafficClient.engineHealthState.isHealthy,
                     detail: airTrafficClient.engineHealthState.isHealthy ? "Kênh xác thực OK" : "Chưa phản hồi"
                 )
                 readinessFactorRow(
-                    title: "Bật AirLift Engine toàn bộ",
+                    title: "Hỗ trợ kết nối",
                     isMet: storageCoordinator.isAirLiftActive,
                     detail: storageCoordinator.isAirLiftActive ? "Bắt buộc theo phiên bản iOS" : "Không cần cho phiên bản iOS này"
                 )
@@ -704,13 +751,13 @@ struct AirLiftDashboardCard: View {
 
     private var ios27ReadinessSummaryText: String {
         if isAirLiftFullyReady {
-            return "Kết nối và pairing đã được xác thực. Canary và quyền ghi đích vẫn phải được kiểm tra trước mỗi lần áp dụng."
+            return "Kết nối an toàn đã sẵn sàng để sử dụng."
         }
         if isComprehensiveChecking {
             return "Đang tự động kiểm tra VPN, Ghép đôi và AirLift..."
         }
         if !storageCoordinator.isAirLiftActive {
-            return "Phiên bản iOS này dùng đường ghi trực tiếp và không cần pairing AirLift."
+            return "Phiên bản iOS này không cần thiết lập kết nối bổ sung."
         }
         if !tunnelManager.isOperational {
             return "Thiếu LocalDevVPN: Vui lòng mở app LocalDevVPN và bật tunnel 10.7.0.1."
@@ -721,7 +768,7 @@ struct AirLiftDashboardCard: View {
         if !pairingManager.status.isPaired {
             return ExploitSupportPolicy.currentPairingMode == .onDeviceOrImportedFile
                 ? "Thiếu Pairing: Vui lòng bấm Pair trên máy để ghép đôi thiết bị."
-                : "Thiếu Pairing: Hãy tạo file pairing trên máy tính rồi nhập vào Astra."
+                : "Hãy tạo cấu hình kết nối trên máy tính rồi nhập vào Astra."
         }
         if !airTrafficClient.engineHealthState.isHealthy {
             return "AirLift chưa phản hồi: Bấm 'LÀM MỚI' ở trên để khởi động lại session."
@@ -812,7 +859,7 @@ struct AirLiftSettingsSection: View {
                     Circle()
                         .fill(tunnelStatusColor)
                         .frame(width: 8, height: 8)
-                    Text(tunnelManager.status.rawValue)
+                    Text(airLiftTunnelStatusText(tunnelManager.status))
                         .font(.subheadline)
                         .foregroundStyle(tunnelStatusColor)
                 }
@@ -825,7 +872,7 @@ struct AirLiftSettingsSection: View {
             HStack {
                 Text("Dịch vụ thiết bị")
                 Spacer()
-                Text(tunnelManager.serviceStatus.rawValue)
+                Text(airLiftServiceStatusText(tunnelManager.serviceStatus))
                     .font(.caption)
                     .foregroundStyle(tunnelManager.isServiceReachable ? AppTheme.statusSuccess : AppTheme.statusError)
             }
@@ -836,9 +883,9 @@ struct AirLiftSettingsSection: View {
             
             // 2. Pairing Status
             HStack {
-                Text("Pairing")
+                Text("Cấu hình kết nối")
                 Spacer()
-                Text(pairingManager.status.rawValue)
+                Text(airLiftPairingStatusText(pairingManager.status))
                     .font(.subheadline)
                     .foregroundStyle(pairingStatusColor)
             }
@@ -869,15 +916,15 @@ struct AirLiftSettingsSection: View {
                     }
                 }
                 HStack {
-                    Text("Bonjour")
+                    Text("Ghép đôi thiết bị")
                     Spacer()
-                    Text(pairingManager.bonjourStatusText)
+                    Text(pairingManager.isBroadcastingBonjour ? "Astra đang chờ ghép đôi" : "Đang chuẩn bị ghép đôi…")
                         .font(.caption)
                         .multilineTextAlignment(.trailing)
                         .foregroundStyle(pairingManager.isBroadcastingBonjour ? AppTheme.statusSuccess : Color.secondary)
                 }
             } else if ExploitSupportPolicy.currentPairingMode == .importedFile {
-                Text("Phiên bản iOS này dùng AirLift nhưng không ghép trực tiếp trong Chế độ nhà phát triển. Hãy tạo pairing file bằng máy tính rồi chọn “Nhập file pairing” bên dưới. Quy tắc này áp dụng cả iOS 26.7.")
+                Text("Hãy tạo cấu hình kết nối bằng máy tính rồi chọn “Nhập cấu hình kết nối” bên dưới.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -892,7 +939,7 @@ struct AirLiftSettingsSection: View {
                         .foregroundStyle(AppTheme.statusInfo)
                         .frame(width: 24)
                     
-                    Text("Nhập file pairing")
+                    Text("Nhập cấu hình kết nối")
                         .foregroundStyle(AppTheme.statusInfo)
                 }
             }
@@ -908,13 +955,13 @@ struct AirLiftSettingsSection: View {
                             .foregroundStyle(AppTheme.statusError)
                             .frame(width: 24)
                         
-                        Text("Xoá file pairing")
+                        Text("Xóa cấu hình kết nối")
                             .foregroundStyle(AppTheme.statusError)
                     }
                 }
             }
             
-            LabeledContent("Cơ chế truy cập", value: "AirLift · Theo phiên bản iOS")
+            LabeledContent("Kết nối", value: "AirLift")
 
             // 7. Trạng thái AirTraffic thực tế
             realAirLiftStatusFormRow
@@ -922,7 +969,7 @@ struct AirLiftSettingsSection: View {
             // 8. Nhãn sẵn sàng cho iOS 27
             airLiftReadinessFormRow
         } footer: {
-            Text("Astra không còn chứa VPN tích hợp. Hãy bật ứng dụng LocalDevVPN riêng; Astra chỉ kiểm tra RSD/Lockdown và ghi qua AirTraffic sau khi canary được đọc lại chính xác.")
+            Text("Hãy bật LocalDevVPN và hoàn tất cấu hình kết nối để sử dụng Astra.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
@@ -934,7 +981,7 @@ struct AirLiftSettingsSection: View {
         .alert(isPresented: $pairingManager.showAlert) {
             Alert(
                 title: Text("Thông báo"),
-                message: Text(pairingManager.alertMessage ?? ""),
+                message: Text(airLiftConnectionNotice(pairingManager.alertMessage)),
                 dismissButton: .default(Text("Đóng"))
             )
         }
@@ -962,13 +1009,13 @@ struct AirLiftSettingsSection: View {
         if ExploitSupportPolicy.currentPairingMode == .onDeviceOrImportedFile {
             return "iPhone đã hủy ghép đôi trong Cài đặt. Vui lòng bấm 'Pair trực tiếp trên iPhone' để ghép đôi lại."
         }
-        return "File pairing đã hết hiệu lực. Hãy tạo file pairing mới trên máy tính rồi nhập lại vào Astra."
+        return "Cấu hình kết nối đã hết hiệu lực. Hãy tạo cấu hình mới trên máy tính rồi nhập lại vào Astra."
     }
 
     private var realAirLiftStatusFormRow: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Dịch vụ AirTraffic thực tế")
+                Text("Trạng thái kết nối")
                     .font(.subheadline.bold())
                     .foregroundColor(AppTheme.ink)
                 Spacer()
@@ -995,7 +1042,7 @@ struct AirLiftSettingsSection: View {
                 Circle()
                     .fill(airLiftRealStatusColor)
                     .frame(width: 8, height: 8)
-                Text(airTrafficClient.engineHealthState.message)
+                Text(airLiftEngineStatusText(airTrafficClient.engineHealthState))
                     .font(.caption)
                     .foregroundColor(airLiftRealStatusColor)
             }
@@ -1004,7 +1051,7 @@ struct AirLiftSettingsSection: View {
                 Text("Mức xác minh:")
                     .font(.caption2)
                     .foregroundColor(.secondary)
-                Text(airTrafficClient.verificationLevel.rawValue)
+                Text(airTrafficClient.engineHealthState.isHealthy ? "Đã xác minh" : "Chưa xác minh")
                     .font(.caption2.bold())
                     .foregroundColor(.primary)
             }
@@ -1019,7 +1066,7 @@ struct AirLiftSettingsSection: View {
                     .font(.system(size: 16, weight: .bold))
                     .foregroundColor(isAirLiftFullyReady ? Color(hex: 0x10B981) : (storageCoordinator.isAirLiftActive ? AppTheme.statusWarning : AppTheme.grey400))
 
-                Text(isAirLiftFullyReady ? "KẾT NỐI AIRLIFT ĐÃ XÁC THỰC" : "TRẠNG THÁI GHI FILE AIRLIFT")
+                Text(isAirLiftFullyReady ? "KẾT NỐI ĐÃ XÁC THỰC" : "TRẠNG THÁI KẾT NỐI")
                     .font(.system(size: 12, weight: .black, design: .rounded))
                     .foregroundColor(isAirLiftFullyReady ? Color(hex: 0x065F46) : AppTheme.ink)
 
@@ -1045,8 +1092,8 @@ struct AirLiftSettingsSection: View {
 
             HStack(spacing: 12) {
                 factorIcon(title: "VPN", isMet: tunnelManager.isOperational)
-                factorIcon(title: "Pairing", isMet: pairingManager.status.isPaired && pairingManager.status != .revoked)
-                factorIcon(title: "AirTraffic", isMet: airTrafficClient.engineHealthState.isHealthy)
+                factorIcon(title: "Cấu hình", isMet: pairingManager.status.isPaired && pairingManager.status != .revoked)
+                factorIcon(title: "Xác minh", isMet: airTrafficClient.engineHealthState.isHealthy)
                 factorIcon(title: "AirLift theo iOS", isMet: storageCoordinator.isAirLiftActive)
             }
             .padding(.top, 2)
@@ -1085,13 +1132,13 @@ struct AirLiftSettingsSection: View {
 
     private var ios27ReadinessSummaryText: String {
         if isAirLiftFullyReady {
-            return "Kết nối và pairing đã được xác thực. Canary và quyền ghi đích vẫn phải được kiểm tra trước mỗi lần áp dụng."
+            return "Kết nối an toàn đã sẵn sàng để sử dụng."
         }
         if isComprehensiveChecking {
             return "Đang tự động kiểm tra VPN, Ghép đôi và AirLift..."
         }
         if !storageCoordinator.isAirLiftActive {
-            return "Phiên bản iOS này dùng đường ghi trực tiếp và không cần pairing AirLift."
+            return "Phiên bản iOS này không cần thiết lập kết nối bổ sung."
         }
         if !tunnelManager.isOperational {
             return "Thiếu LocalDevVPN: Vui lòng mở app LocalDevVPN và bật tunnel 10.7.0.1."
@@ -1102,7 +1149,7 @@ struct AirLiftSettingsSection: View {
         if !pairingManager.status.isPaired {
             return ExploitSupportPolicy.currentPairingMode == .onDeviceOrImportedFile
                 ? "Thiếu Pairing: Vui lòng bấm Pair trên máy để ghép đôi thiết bị."
-                : "Thiếu Pairing: Hãy tạo file pairing trên máy tính rồi nhập vào Astra."
+                : "Hãy tạo cấu hình kết nối trên máy tính rồi nhập vào Astra."
         }
         if !airTrafficClient.engineHealthState.isHealthy {
             return "AirLift chưa phản hồi: Bấm 'LÀM MỚI' ở trên để khởi động lại session."
@@ -1373,7 +1420,7 @@ struct IOS27PairingSetupView: View {
         .alert(isPresented: $pairingManager.showAlert) {
             Alert(
                 title: Text("Thông báo AirLift"),
-                message: Text(pairingManager.alertMessage ?? ""),
+                message: Text(airLiftConnectionNotice(pairingManager.alertMessage)),
                 dismissButton: .default(Text("Đóng"))
             )
         }
@@ -1412,10 +1459,10 @@ struct IOS27PairingSetupView: View {
                 .foregroundColor(AppTheme.gamingBlueBright)
 
                 Text(ExploitSupportPolicy.currentPairingMode == .none
-                    ? "Astra dùng cơ chế truy cập trực tiếp phù hợp với phiên bản iOS. Bạn không cần file pairing cho cơ chế này."
+                    ? "Astra đã sẵn sàng và không cần cấu hình kết nối bổ sung."
                     : (ExploitSupportPolicy.currentPairingMode == .onDeviceOrImportedFile
                         ? "Hoàn thành một lần để Astra có thể sử dụng kết nối an toàn khi áp dụng chức năng."
-                        : "Nhập file pairing trích xuất từ máy tính để Astra có thể patch file qua AirLift."))
+                        : "Nhập cấu hình kết nối tạo từ máy tính để hoàn tất thiết lập Astra."))
                     .font(.system(size: 11.5))
                     .foregroundColor(AppTheme.gamingTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1549,7 +1596,7 @@ struct IOS27PairingSetupView: View {
                     Task { await tunnelManager.verifyLoopbackService() }
                 } label: {
                     Label("Kiểm tra lại", systemImage: "arrow.triangle.2.circlepath")
-                        .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(AppTheme.gamingText)
                         .frame(width: 126)
                         .padding(.vertical, 10)
@@ -1588,7 +1635,7 @@ struct IOS27PairingSetupView: View {
                 }
                 Spacer()
 
-                Text(pairingManager.status.rawValue)
+                Text(airLiftPairingStatusText(pairingManager.status))
                     .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
                     .foregroundColor(isStep2Done ? AppTheme.statusSuccess : AppTheme.statusError)
                     .lineLimit(1)
@@ -1638,8 +1685,8 @@ struct IOS27PairingSetupView: View {
                     } else {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("1. Kết nối iPhone với máy tính qua USB hoặc Wi-Fi.")
-                            Text("2. Trích xuất file pairing (.plist) từ máy tính.")
-                            Text("3. Bấm 'Nhập file pair' bên dưới để lưu vào Astra.")
+                            Text("2. Tạo cấu hình kết nối từ máy tính.")
+                            Text("3. Bấm 'Nhập cấu hình kết nối' bên dưới để hoàn tất.")
                         }
                         .font(.system(size: 11))
                         .foregroundColor(AppTheme.gamingTextSecondary)
@@ -1682,7 +1729,7 @@ struct IOS27PairingSetupView: View {
                     Haptics.light()
                     showDocumentPicker = true
                 } label: {
-                    Label("Nhập file pair", systemImage: "square.and.arrow.down")
+                    Label("Nhập cấu hình kết nối", systemImage: "square.and.arrow.down")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(AppTheme.gamingText)
                         .frame(maxWidth: ExploitSupportPolicy.currentPairingMode == .onDeviceOrImportedFile ? 126 : .infinity)
@@ -1698,6 +1745,7 @@ struct IOS27PairingSetupView: View {
                         pairingManager.deletePairingFile()
                     } label: {
                         Image(systemName: "trash.fill")
+                            .accessibilityLabel("Xóa cấu hình kết nối")
                             .font(.system(size: 12, weight: .bold))
                             .foregroundColor(AppTheme.statusError)
                             .padding(.horizontal, 14)
@@ -1789,8 +1837,8 @@ struct IOS27PairingSetupView: View {
     private var step3StatusMessage: String {
         if isStep3Done { return "Kết nối an toàn đã sẵn sàng để sử dụng." }
         if isComprehensiveChecking { return "Astra đang xác minh kết nối an toàn..." }
-        if case .error(let msg) = airTrafficClient.engineHealthState {
-            return msg
+        if case .error = airTrafficClient.engineHealthState {
+            return "Chưa thể xác minh kết nối. Hãy kiểm tra và thử lại."
         }
         if !isStep1Done || !isStep2Done { return "Hoàn thành hai bước đầu trước khi kiểm tra." }
         return "Nhấn kiểm tra để hoàn tất thiết lập."
