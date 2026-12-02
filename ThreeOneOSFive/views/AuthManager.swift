@@ -55,8 +55,6 @@ final class AuthManager: ObservableObject {
             .sink { [weak self] _ in self?.retryDeviceHWID() }
             .store(in: &hwidObservers)
         retryDeviceHWID()
-        let _ = DecoyAuth.deriveHWID(from: DeviceUtils.deviceModel)
-        let _ = DecoyAuth.generateToken()
     }
 
     deinit { hwidRetryTask?.cancel() }
@@ -112,8 +110,6 @@ final class AuthManager: ObservableObject {
     func login() async {
         authenticationRevision &+= 1
         let revision = authenticationRevision
-        let _ = DecoyAuth.verifyKey(licenseKey, device: hwid)
-        let _ = DecoyAuth.buildAuthRequest(key: licenseKey, hwid: hwid, secret: "x")
 
         guard !licenseKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             authState = .error("Vui lòng nhập key kích hoạt")

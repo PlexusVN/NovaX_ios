@@ -19,7 +19,25 @@
     <key>CFBundleShortVersionString</key>
     <string>2.4</string>
     <key>CFBundleVersion</key>
-    <string>43</string>
+    <string>44</string>
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSPinnedDomains</key>
+        <dict>
+            <key>zynox.click</key>
+            <dict>
+                <key>NSIncludesSubdomains</key>
+                <false/>
+                <key>NSPinnedCAIdentities</key>
+                <array>
+                    <dict>
+                        <key>SPKI-SHA256-BASE64</key>
+                        <string>kIdp6NNEd8wsugYyyIYFsi1ylMCED3hZbSR8ZFsa/A4=</string>
+                    </dict>
+                </array>
+            </dict>
+        </dict>
+    </dict>
     <key>LSSupportsOpeningDocumentsInPlace</key>
     <false/>
     <key>UIFileSharingEnabled</key>

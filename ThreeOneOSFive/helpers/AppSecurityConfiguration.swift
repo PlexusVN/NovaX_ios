@@ -2,19 +2,23 @@ import Foundation
 
 /// Production public configuration. Private signing/master keys stay on the server.
 enum AppSecurityConfiguration {
-    // Owner-selected network-only client policy. ESign/KSign installs need no
-    // release seal, App Store receipt, Team ID, debugger or jailbreak checks.
-    // Server key/session/proof authorization and encrypted delivery stay on.
+    // Server authorization retains auth/data mode (no IPA seal or auto bans).
+    // Independent local gates protect every API request and patch commit.
+    static let authAndDataProtectionOnly = true
     static let localIntegrityEnforced = false
+    static let networkProtectionEnforced = true
+    static let deviceEnvironmentEnforced = true
     static let apiOrigin = "https://zynox.click"
     static let apiHost = "zynox.click"
     static let tlsLeafPin = "7NfgIVpP+fdJQCMiloG7ljIWxP5OZEiAGfsc6+jgcQA="
-    // Leaf plus the currently deployed WE1 intermediate: ordinary leaf renewal
-    // remains possible, without trusting an arbitrary user-installed proxy CA.
-    // Verified against the live, normally validated TLS chain on 2026-11-07.
+    // Exact leaf and WE1 intermediate DER digests, verified with normal TLS
+    // hostname/CA validation on 2026-12-03. Never include a general root CA.
+    // ATS additionally pins WE1's SPKI in Info.plist; plan rotations before
+    // replacing WE1 or release an updated app to recover from a pin mismatch.
     static let tlsCertificatePins: Set<String> = [
         tlsLeafPin,
-        "IdQUF8E+9XNz3x4jmjWBYdYAZvahNfxagxuz9wc77wA=",
+        "oof/q3Ysxpom1IIDft9wH2U86JkCXGKn5cuIu5tBnLs=",
+        // Same WE1 public key, GTS Root R4 cross-sign served by Cloudflare.
         "HfwWBfutNY2LyET3bRUgP6ycpcGnn9SFf/ryhk++v5Y="
     ]
     static func permitsCertificatePins(_ pins: [String]) -> Bool {

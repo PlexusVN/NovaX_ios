@@ -6,7 +6,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def source(name): return (ROOT / 'ThreeOneOSFive' / name).read_text(encoding='utf-8')
 
 class SecurityFlowWiringTests(unittest.TestCase):
-    def test_no_fabricated_release_and_explicit_network_only_policy(self):
+    def test_environment_gate_is_independent_of_optional_release_seal(self):
         text = source('helpers/AntiTamper.swift')
         self.assertNotIn('#if os(iOS)', text)
         self.assertNotIn('b906fe5c-c908-40e1-b2a9-464d00196957', text)
@@ -17,18 +17,40 @@ class SecurityFlowWiringTests(unittest.TestCase):
         self.assertIn('static let localIntegrityEnforced = false', source('helpers/AppSecurityConfiguration.swift'))
         self.assertIn('guard enforcesIntegrity else', text)
         self.assertIn('acceptedResult=nil; allowed=true; blocked=false; failureDetail=nil', text)
+        startup = text.split('public static func checkAtLaunch()')[1].split('public static func checkAfterLogin()')[0]
+        self.assertLess(startup.index('guard AppSecurityConfiguration.localIntegrityEnforced || AppSecurityConfiguration.deviceEnvironmentEnforced'),
+                        startup.index('current().map'))
+        self.assertIn('releaseRequired:AppSecurityConfiguration.localIntegrityEnforced', startup)
+        self.assertIn('DeviceEnvironmentInspector.inspect()', startup)
+        self.assertNotIn('mask:1023', startup)
+        self.assertIn('if !enforcesIntegrity { allowed=true }', text)
         text = source('helpers/DeviceEnvironmentInspector.swift')
         probes = text.split('static func inspect()')[1]
-        self.assertNotIn('runtimeSnapshot()', probes)
+        self.assertIn('AppSecurityConfiguration.deviceEnvironmentEnforced', probes)
+        self.assertIn('runtimeSnapshot()', probes)
+        self.assertIn('collectFilesystem(&snapshot)', probes)
+        self.assertIn('return evaluate(snapshot)', probes)
         self.assertNotIn('signalMask: 0)', probes)
-        self.assertEqual(probes.count('return .unverified'), 2)
+        self.assertEqual(probes.count('return .unverified'), 1)
+        self.assertIn('static let deviceEnvironmentEnforced = true', source('helpers/AppSecurityConfiguration.swift'))
 
-    def test_api_trust_requires_both_system_trust_and_pin(self):
+    def test_api_trust_requires_system_trust_plus_pin(self):
         text = source('views/SecurityUtils.swift').split('enum AstraServerTrust {')[1].split('final class CertPinningDelegate')[0]
         self.assertIn('guard SecTrustEvaluateWithError', text)
+        self.assertLess(text.index('guard SecTrustEvaluateWithError'),
+                        text.index('if leafCertificatePins.contains(pin)'))
+        self.assertNotIn('authAndDataProtectionOnly', text)
         self.assertIn('if leafCertificatePins.contains(pin) { return true }', text)
         self.assertTrue(text.rstrip().endswith('return false\n    }\n}'))
         self.assertIn('AppSecurityConfiguration.tlsCertificatePins', text)
+        self.assertIn('static let networkProtectionEnforced = true', source('helpers/AppSecurityConfiguration.swift'))
+        client = source('helpers/SecureAPIClient.swift')
+        for entry, end in [('func data(for request:', 'func download(for request:'),
+                           ('func download(for request:', 'private func checkedResponse')]:
+            body = client.split(entry)[1].split(end)[0]
+            self.assertLess(body.index('AppIntegrityRuntime.shared.requireAllowed(force: true)'),
+                            body.index('session.'))
+            self.assertGreaterEqual(body.count('NetworkSecurityGuard.requireNoSystemProxy()'), 3)
 
     def test_release_snapshot_and_pinned_transport_errors(self):
         text = source('helpers/ProtectedDownloadService.swift')

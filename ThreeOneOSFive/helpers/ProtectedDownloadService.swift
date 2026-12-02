@@ -703,6 +703,7 @@ final class ProtectedDownloadService: ObservableObject {
     /// Best-effort telemetry is a device-authenticated signal, never a license
     /// credential or a client-side decision to ban the user.
     func reportSecuritySignal(auth: AuthManager, signal: String) async {
+        guard !AppSecurityConfiguration.authAndDataProtectionOnly else { return }
         guard auth.authState == .verified,
               signal.range(of: #"^[a-z0-9_]{1,64}$"#, options: .regularExpression) != nil else { return }
         let requestedContext = ProtectedAuthContext(auth)

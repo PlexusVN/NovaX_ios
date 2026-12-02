@@ -166,6 +166,8 @@ final class SecureAPIClient {
 
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         try Self.validate(request)
+        try await AppIntegrityRuntime.shared.requireAllowed(force: true)
+        try NetworkSecurityGuard.requireNoSystemProxy()
         let generation = try await NetworkAccessGate.shared.requireAllowed()
         let epoch = requests.epoch
         try await NetworkAccessGate.shared.validateGeneration(generation)
@@ -177,6 +179,7 @@ final class SecureAPIClient {
         let operation = Task { [session] in
             try Task.checkCancellation()
             guard !cancellation.isCancelled else { throw CancellationError() }
+            try NetworkSecurityGuard.requireNoSystemProxy()
             return try await session.data(for: request)
         }
         cancellation.install { operation.cancel() }
@@ -184,12 +187,16 @@ final class SecureAPIClient {
             try await operation.value
         }, onCancel: { cancellation.cancel() })
         try Task.checkCancellation()
+        try await AppIntegrityRuntime.shared.requireAllowed(force: true)
+        try NetworkSecurityGuard.requireNoSystemProxy()
         try await NetworkAccessGate.shared.validateGeneration(generation)
         return (data, try checkedResponse(response))
     }
 
     func download(for request: URLRequest) async throws -> (URL, HTTPURLResponse) {
         try Self.validate(request)
+        try await AppIntegrityRuntime.shared.requireAllowed(force: true)
+        try NetworkSecurityGuard.requireNoSystemProxy()
         let generation = try await NetworkAccessGate.shared.requireAllowed()
         let epoch = requests.epoch
         try await NetworkAccessGate.shared.validateGeneration(generation)
@@ -201,6 +208,7 @@ final class SecureAPIClient {
         let operation = Task { [session] in
             try Task.checkCancellation()
             guard !cancellation.isCancelled else { throw CancellationError() }
+            try NetworkSecurityGuard.requireNoSystemProxy()
             return try await session.download(for: request)
         }
         cancellation.install { operation.cancel() }
@@ -209,6 +217,8 @@ final class SecureAPIClient {
         }, onCancel: { cancellation.cancel() })
         do {
             try Task.checkCancellation()
+            try await AppIntegrityRuntime.shared.requireAllowed(force: true)
+            try NetworkSecurityGuard.requireNoSystemProxy()
             try await NetworkAccessGate.shared.validateGeneration(generation)
             return (file, try checkedResponse(response))
         } catch {

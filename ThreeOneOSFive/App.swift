@@ -12,6 +12,7 @@ struct ThreeOneOSFiveApp: App {
     @StateObject private var updateManager = UpdateManager.shared
     @StateObject private var gatekeeper = AirLiftGatekeeperManager.shared
     @StateObject private var networkAccess = NetworkAccessGate.shared
+    @StateObject private var deviceIntegrity = AppIntegrityRuntime.shared
     @StateObject private var containerScan = ContainerScanProgress.shared
     @StateObject private var ios27Preparation = IOS27ContainerPreparation.shared
     @AppStorage(AppLanguage.storageKey) private var languageCode = AppLanguage.vietnamese.rawValue
@@ -112,9 +113,13 @@ struct ThreeOneOSFiveApp: App {
                         .transition(.opacity)
                         .zIndex(3)
                 }
-                if !networkAccess.isAllowed {
+                if AppSecurityConfiguration.networkProtectionEnforced && !networkAccess.isAllowed {
                     NetworkAccessBlockedView(gate: networkAccess)
                         .zIndex(100)
+                }
+                if AppSecurityConfiguration.deviceEnvironmentEnforced && !deviceIntegrity.allowed {
+                    DeviceEnvironmentBlockedView(integrity: deviceIntegrity)
+                        .zIndex(101)
                 }
             }
             .animation(.easeInOut(duration: 0.32), value: showMainInterface)
@@ -139,6 +144,7 @@ struct ThreeOneOSFiveApp: App {
                 ios27Preparation.configureTargetLoader {
                     try await featurePatchService.preparationTargets(auth: authManager)
                 }
+                deviceIntegrity.setActive(scenePhase == .active)
                 networkAccess.setActive(scenePhase == .active)
                 updateManager.checkForUpdate()
                 appState.detectSupport()
@@ -146,6 +152,7 @@ struct ThreeOneOSFiveApp: App {
             .onChange(of: scenePhase) { phase in
                 // Switching to Settings invalidates the old network lease before
                 // any future API/apply work. Foreground always verifies again.
+                deviceIntegrity.setActive(phase == .active)
                 networkAccess.setActive(phase == .active)
                 if phase != .active && ExploitSupportPolicy.currentAccessProvider == .airLift {
                     AirLiftTunnelManager.shared.cancelPendingChecks()
@@ -182,6 +189,44 @@ struct ThreeOneOSFiveApp: App {
                 patchDraftCoordinator.presentImport(url)
             }
         }
+    }
+}
+
+private struct DeviceEnvironmentBlockedView: View {
+    @ObservedObject var integrity: AppIntegrityRuntime
+
+    var body: some View {
+        ZStack {
+            AppTheme.gamingBackground.ignoresSafeArea()
+            VStack(spacing: 18) {
+                Image(systemName: "lock.shield")
+                    .font(.system(size: 38))
+                    .foregroundColor(AppTheme.gamingBlueBright)
+                Text(integrity.blocked ? "Thiết bị không được hỗ trợ" : "Kiểm tra bảo mật thiết bị")
+                    .font(.title3.weight(.semibold))
+                    .foregroundColor(AppTheme.gamingText)
+                Text(integrity.failureDetail ?? "Đang kiểm tra môi trường thiết bị trước khi kết nối máy chủ.")
+                    .foregroundColor(AppTheme.gamingTextSecondary)
+                    .multilineTextAlignment(.center)
+                if integrity.blocked {
+                    Text("Hãy gỡ công cụ can thiệp, khởi động lại thiết bị ở trạng thái không jailbreak rồi mở lại Astra.")
+                        .font(.footnote)
+                        .foregroundColor(AppTheme.gamingTextSecondary)
+                        .multilineTextAlignment(.center)
+                } else {
+                    ProgressView().tint(AppTheme.gamingBlueBright)
+                    Button("Kiểm tra lại") {
+                        Task { _ = await integrity.verifyNow(force: true) }
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            }
+            .padding(28)
+            .frame(maxWidth: 460)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+        .interactiveDismissDisabled()
     }
 }
 

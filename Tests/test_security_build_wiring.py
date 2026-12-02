@@ -22,13 +22,19 @@ class SecurityBuildWiringTests(unittest.TestCase):
             self.assertTrue((ROOT / source).is_file(), source)
             self.assertNotRegex((ROOT / source).read_text(encoding='utf-8'), r'(?m)^import UIKit\b')
 
-    def test_compiled_ios_trust_checks_system_trust_and_the_configured_pin(self):
+    def test_compiled_ios_trust_requires_standard_tls_and_pin(self):
         source = (ROOT / 'ThreeOneOSFive/views/SecurityUtils.swift').read_text(encoding='utf-8')
         trust = source.split('enum AstraServerTrust {')[1].split('final class CertPinningDelegate')[0]
         self.assertIn('SecTrustEvaluateWithError(trust, &trustError)', trust)
-        self.assertIn('AppSecurityConfiguration.tlsCertificatePins', trust)
-        self.assertIn('if leafCertificatePins.contains(pin) { return true }', trust)
-        self.assertTrue(trust.rstrip().endswith('return false\n    }\n}'))
+        self.assertLess(trust.index('SecTrustEvaluateWithError'),
+                        trust.index('leafCertificatePins.contains(pin)'))
+        self.assertNotIn('authAndDataProtectionOnly', trust)
+        delegate = source.split('final class CertPinningDelegate')[1].split('private final class ProxyProbeDelegate')[0]
+        self.assertNotIn('authAndDataProtectionOnly', delegate)
+        self.assertNotIn('.performDefaultHandling', delegate)
+        self.assertIn('guard AstraServerTrust.accepts', delegate)
+        self.assertIn('AstraServerTrust.protectedHost', delegate)
+        self.assertIn('completionHandler(nil)', delegate)
         self.assertNotRegex((ROOT / 'Tests/ProtectedArtifactSelfCheck.swift').read_text(encoding='utf-8'),
                             r'\b(?:enum|class|struct) AstraServerTrust\b')
 

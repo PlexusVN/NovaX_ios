@@ -48,6 +48,14 @@ enum DeviceEnvironmentSelfCheck {
         let result = SecurityCheckResult(mask: 1023, environment: environment)
         try expect(result.isCompromised && !result.permitsProtectedOperation, "a valid IPA seal cannot override a blocked environment")
         try expect(!SecurityCheckResult(mask: 1023).permitsProtectedOperation, "missing environment measurement cannot authorize a protected operation")
+        let clean = DeviceEnvironmentResult(checkedMask: DeviceEnvironmentResult.requiredMask, signalMask: 0)
+        let withoutSeal = SecurityCheckResult(mask: 0, environment: clean, releaseRequired: false)
+        try expect(withoutSeal.permitsProtectedOperation && withoutSeal.mask == 0 && withoutSeal.releaseID.isEmpty,
+                   "environment-only protection accepts a clean sideload without fabricating a release seal")
+        try expect(!SecurityCheckResult(mask: 0, environment: environment, releaseRequired: false).permitsProtectedOperation,
+                   "Frida is blocked even when release seal enforcement is disabled")
+        try expect(!SecurityCheckResult(mask: 0, releaseRequired: false).permitsProtectedOperation,
+                   "environment-only policy still requires a completed observation")
         let url = URL(string: AppSecurityConfiguration.apiOrigin + "/api/v2/security/integrity-v2")!
         // This executable does not link SecureAPIClient; endpoint interoperability
         // is tested separately by ProtectedArtifactSelfCheck.

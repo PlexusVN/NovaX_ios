@@ -1227,6 +1227,22 @@ final class FeaturePatchService: ObservableObject {
         }
     }
 
+    /// Decorative traffic uses the same device/proxy policy as API traffic,
+    /// including a recheck when URLSession reuses a previously trusted socket.
+    private func downloadCatalogImage(_ remoteURL: URL) async throws -> (Data, URLResponse) {
+        try await AppIntegrityRuntime.shared.requireAllowed(force: true)
+        try NetworkSecurityGuard.requireNoSystemProxy()
+        let generation = try await NetworkAccessGate.shared.requireAllowed()
+        try Task.checkCancellation()
+        try NetworkAccessGate.shared.validateGeneration(generation)
+        let result = try await pinnedSession.data(from: remoteURL)
+        try Task.checkCancellation()
+        try await AppIntegrityRuntime.shared.requireAllowed(force: true)
+        try NetworkSecurityGuard.requireNoSystemProxy()
+        try NetworkAccessGate.shared.validateGeneration(generation)
+        return result
+    }
+
     func downloadCategoryImageIfNeeded(_ category: PatchCategory, force: Bool = false) async {
         guard !category.imageUrl.isEmpty else { return }
         let localURL = localCategoryImageURL(for: category.id)
@@ -1247,7 +1263,7 @@ final class FeaturePatchService: ObservableObject {
 
         guard let remoteURL = fullImageURL(for: category.imageUrl) else { return }
         do {
-            let (data, response) = try await pinnedSession.data(from: remoteURL)
+            let (data, response) = try await downloadCatalogImage(remoteURL)
             guard !Task.isCancelled, let http = response as? HTTPURLResponse,
                   (200..<300).contains(http.statusCode), data.count <= 8 * 1024 * 1024 else { return }
             let decoded = await Task.detached(priority: .utility) { () -> UIImage? in
@@ -1286,7 +1302,7 @@ final class FeaturePatchService: ObservableObject {
 
         guard let remoteURL = fullImageURL(for: patch.imageUrl) else { return }
         do {
-            let (data, response) = try await pinnedSession.data(from: remoteURL)
+            let (data, response) = try await downloadCatalogImage(remoteURL)
             guard !Task.isCancelled, let http = response as? HTTPURLResponse,
                   (200..<300).contains(http.statusCode), data.count <= 8 * 1024 * 1024 else { return }
             let decoded = await Task.detached(priority: .utility) { () -> UIImage? in

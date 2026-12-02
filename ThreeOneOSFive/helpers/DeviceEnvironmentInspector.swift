@@ -40,6 +40,31 @@ struct DeviceEnvironmentSnapshot {
     var debugger = false
 }
 
+// Apple documents that iterating a dyld image count is not thread safe while
+// images are loading/unloading. Its add-image callback also visits existing
+// images at registration, so retain a bounded process-lifetime snapshot instead.
+private enum EnvironmentLoadedImages {
+    static let lock = NSLock()
+    static var names = Set<String>()
+    static var overflow = false
+    static let registration: Void = {
+        _dyld_register_func_for_add_image { header, _ in
+            guard let header else { return }
+            var owner = Dl_info()
+            guard dladdr(UnsafeRawPointer(header), &owner) != 0, let name = owner.dli_fname else { return }
+            let path = String(cString: name)
+            lock.lock(); defer { lock.unlock() }
+            if names.count < 4096 { names.insert(path) }
+            else { overflow = true }
+        }
+    }()
+    static func snapshot() -> (images: [String], overflow: Bool) {
+        _ = registration
+        lock.lock(); defer { lock.unlock() }
+        return (Array(names), overflow)
+    }
+}
+
 /// Private integer probes are inlined in Release. Encoded strings reduce obvious
 /// static strings; this is obfuscation, not secrecy or a bypass-proof boundary.
 enum DeviceEnvironmentInspector {
@@ -100,11 +125,9 @@ enum DeviceEnvironmentInspector {
 
     private static func runtimeSnapshot() -> DeviceEnvironmentSnapshot {
         var value = DeviceEnvironmentSnapshot()
-        let count = _dyld_image_count()
-        if count > 4096 { value.interposedAPI = true }
-        for i in 0..<min(count, 4096) {
-            if let name = _dyld_get_image_name(i) { value.images.append(String(cString: name)) }
-        }
+        let loaded = EnvironmentLoadedImages.snapshot()
+        value.images = loaded.images
+        value.interposedAPI = loaded.overflow
         value.privileged = getuid() == 0 || geteuid() == 0
         if let inserted = getenv(dyldKey), inserted.pointee != 0 { value.insertedLibraries = true }
         value.debugger = AntiTamper.isDebuggerAttached
@@ -120,13 +143,43 @@ enum DeviceEnvironmentInspector {
         return value
     }
 
+    private static func collectFilesystem(_ snapshot: inout DeviceEnvironmentSnapshot) {
+        // Read-only, fixed-size observations. Sandbox denial and missing files
+        // are ordinary outcomes; app signing metadata is never jailbreak proof.
+        // In particular, don't test writes outside the sandbox: Astra's own
+        // container-access engines deliberately gain file access there.
+        let candidates = Set(rf + rl + pd + ld + pm + [jb])
+        for path in candidates {
+            var first = stat()
+            if path.withCString({ lstat($0, &first) }) == 0 {
+                snapshot.paths.insert(path)
+                if path == jb && first.st_mode & mode_t(S_IFMT) == mode_t(S_IFLNK) {
+                    snapshot.links.insert(path)
+                }
+                // A repeated disagreement between two no-follow metadata APIs
+                // corroborates another filesystem artifact, never blocks alone.
+                var second = stat()
+                let absent = path.withCString { fstatat(AT_FDCWD, $0, &second, AT_SYMLINK_NOFOLLOW) } != 0 && errno == ENOENT
+                if absent {
+                    var again = stat(), other = stat()
+                    let stillPresent = path.withCString { lstat($0, &again) } == 0
+                    let stillAbsent = path.withCString { fstatat(AT_FDCWD, $0, &other, AT_SYMLINK_NOFOLLOW) } != 0 && errno == ENOENT
+                    if stillPresent && stillAbsent { snapshot.contradictoryPaths = true }
+                }
+            }
+        }
+    }
+
     static func inspect() -> DeviceEnvironmentResult {
-        // Network-only build: no filesystem/JB/debugger probes are collected.
-        // Do not manufacture an all-clear measurement for the legacy protocol.
-        return .unverified
+        guard AppSecurityConfiguration.deviceEnvironmentEnforced else { return .unverified }
+        var snapshot = runtimeSnapshot()
+        collectFilesystem(&snapshot)
+        return evaluate(snapshot)
     }
 
     static func commitMeasurement() -> DeviceEnvironmentResult {
-        return .unverified
+        // Recheck immediately before every protected mutation, closing the gap
+        // after a successful login or a periodic foreground check.
+        inspect()
     }
 }

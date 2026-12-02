@@ -113,7 +113,7 @@ enum NetworkSecurityError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .proxyConfigured:
-            return "Lỗi hệ thống: phát hiện HTTP/HTTPS proxy. Hãy tắt ProxyPin, proxy hoặc VPN bắt gói tin rồi thử lại. LocalDevVPN của AirLift vẫn được hỗ trợ."
+            return "Phát hiện proxy HTTP/HTTPS, SOCKS hoặc proxy tự động. Hãy tắt proxy bắt gói tin rồi thử lại. LocalDevVPN của AirLift vẫn được hỗ trợ."
         case .tlsInterceptionDetected:
             return "Không thể xác minh chứng chỉ máy chủ. Nếu đang dùng ProxyPin hoặc proxy HTTPS, hãy tắt proxy rồi kiểm tra lại."
         case .connectionUnverified:
@@ -132,7 +132,6 @@ enum AstraServerTrust {
         SecTrustSetPolicies(trust, SecPolicyCreateSSL(true, host as CFString))
         var trustError: CFError?
         guard SecTrustEvaluateWithError(trust, &trustError) else { return false }
-
         if let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate] {
             for certificate in chain {
                 let der = SecCertificateCopyData(certificate) as Data
@@ -245,6 +244,7 @@ final class NetworkSecurityGuard {
     private init() {}
 
     func requireSafeConnection() async throws {
+        try Task.checkCancellation()
         switch await probeConnection() {
         case .allowed: return
         case .blocked(let message), .unavailable(let message):
@@ -252,11 +252,20 @@ final class NetworkSecurityGuard {
         }
     }
 
+    /// Check before each credential-bearing operation, including requests which
+    /// reuse an already established TLS connection. A VPN interface alone is
+    /// not proxy evidence; only explicit system proxy configuration is denied.
+    static func requireNoSystemProxy() throws {
+        guard AppSecurityConfiguration.networkProtectionEnforced else { return }
+        if hasExplicitSystemProxy() { throw NetworkSecurityError.proxyConfigured }
+    }
+
     /// A fresh, isolated session reduces connection reuse. URLSession does not
     /// expose a universal "disable TLS session resumption" switch: if no actual
     /// server-trust challenge was verified, the result remains unavailable.
     /// The probe never calls SecureAPIClient and never carries API credentials.
     func probeConnection() async -> NetworkProbeResult {
+        if !AppSecurityConfiguration.networkProtectionEnforced { return .allowed }
         if Self.hasExplicitSystemProxy() {
             return .blocked(NetworkSecurityError.proxyConfigured.localizedDescription)
         }
@@ -309,11 +318,19 @@ final class NetworkSecurityGuard {
         }
     }
 
-    private static func hasExplicitSystemProxy() -> Bool {
+    static func hasExplicitSystemProxy() -> Bool {
         guard let settings = CFNetworkCopySystemProxySettings()?.takeRetainedValue() as? [String: Any] else {
             return false
         }
 
+        return SystemProxyPolicy.hasExplicitProxy(settings)
+    }
+}
+
+/// The keys below are the dictionary schema returned by CFNetwork. Keeping
+/// parsing separate permits deterministic tests for global and scoped settings.
+enum SystemProxyPolicy {
+    static func hasExplicitProxy(_ settings: [String: Any]) -> Bool {
         func dictionaryHasProxy(_ dictionary: [String: Any]) -> Bool {
             func enabled(_ key: String) -> Bool {
                 if let number = dictionary[key] as? NSNumber { return number.boolValue }

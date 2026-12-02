@@ -4,7 +4,7 @@ import Foundation
     static func main() {
         precondition(AppSecurityConfiguration.permitsCertificatePins([AppSecurityConfiguration.tlsLeafPin]))
         precondition(AppSecurityConfiguration.permitsCertificatePins([
-            "new-leaf", "HfwWBfutNY2LyET3bRUgP6ycpcGnn9SFf/ryhk++v5Y="]))
+            "new-leaf", "oof/q3Ysxpom1IIDft9wH2U86JkCXGKn5cuIu5tBnLs="]))
         precondition(!AppSecurityConfiguration.permitsCertificatePins([]))
         precondition(!AppSecurityConfiguration.permitsCertificatePins(["proxy-leaf", "user-installed-root"]))
         precondition(!AppSecurityConfiguration.permitsCertificatePins([
