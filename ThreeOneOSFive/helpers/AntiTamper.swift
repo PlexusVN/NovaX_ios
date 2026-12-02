@@ -271,9 +271,18 @@ enum IntegrityCommitBarrier {
         polling=Task { [weak self] in
             while !Task.isCancelled {
                 _ = await self?.verifyNow(force:true)
-                do { try await Task.sleep(nanoseconds:5_000_000_000) } catch { return }
+                do { try await Task.sleep(nanoseconds:1_000_000_000) } catch { return }
             }
         }
+    }
+    func runtimeImageDidChange() async {
+        guard enforcesIntegrity, !blocked else { return }
+        // A pending clean snapshot may predate the injected image. Invalidate
+        // that epoch before requesting a new one; don't await its stale result.
+        epoch &+= 1; pending?.task.cancel(); pending=nil; lastCheck=0
+        acceptedResult=nil; allowed=false
+        NotificationCenter.default.post(name:Notification.Name("AstraNetworkAccessInvalidated"),object:nil)
+        _ = await verifyNow(force:true)
     }
     func verifyNow(force:Bool=false) async -> Bool {
         guard enforcesIntegrity else {

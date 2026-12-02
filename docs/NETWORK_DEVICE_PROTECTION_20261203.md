@@ -48,10 +48,20 @@ sandbox vì chính các engine của Astra có chức năng truy cập container
 Một file package-manager đơn lẻ, VPN, App Group hay quyền ký debug không tự
 được coi là jailbreak.
 
-Kiểm tra chạy khi foreground, mỗi 5 giây, trước/sau API và ngay tại hàng rào
-ghi patch. Dấu hiệu xác định chặn sử dụng trong tiến trình hiện tại, hủy các
-API đang chạy và hiển thị màn hình chặn. Không gọi `exit()` hoặc tự ban key.
-Khôi phục patch local vẫn không phụ thuộc mạng nhưng phải qua gate thiết bị.
+Kiểm tra chạy khi foreground, trước/sau API và ngay tại hàng rào ghi patch.
+Dấu hiệu xác định chặn sử dụng trong tiến trình hiện tại, hủy các API đang
+chạy và hiển thị màn hình chặn. Không gọi `exit()` hoặc tự ban key.
+Theo yêu cầu chủ sở hữu, màn hình chặn toàn app không có ngoại lệ offline,
+kể cả người đã đăng nhập. Không mở lại transport khi gate chưa cho phép.
+
+Cấu hình proxy được kiểm tra cục bộ mỗi 250 ms lúc foreground, khi đổi mạng
+và ngay trước request. Sự kiện load library Frida/hook đã nhận diện yêu cầu
+kiểm tra bất đồng bộ ngay; debugger/filesystem có polling dự phòng mỗi giây.
+Khi phát hiện, hủy task và `invalidateAndCancel` toàn phiên URLSession,
+kể cả kết nối pooled. Session mới chỉ tạo sau khi gate cho phép lại.
+Lỗi URLSession được bỏ metadata URL trước khi trả về UI/log.
+Đây không phải cam kết thời gian thực cứng: độ trễ phụ thuộc scheduling iOS,
+và không có API công khai thông báo mọi lần thay đổi proxy trong cùng mạng.
 
 Apple nêu rõ app đã bị can thiệp có thể giả kết quả tự kiểm tra. Các heuristic
 trên không bảo đảm phát hiện mọi jailbreak hoặc Frida đã đổi tên/ẩn hook.

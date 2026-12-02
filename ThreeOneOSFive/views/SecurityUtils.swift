@@ -4,6 +4,7 @@ import CryptoKit
 import Security
 import CommonCrypto
 import CFNetwork
+import Network
 
 // MARK: - Keychain helpers (default signing access group; no hard-coded Team ID)
 
@@ -170,6 +171,7 @@ final class CertPinningDelegate: NSObject, URLSessionTaskDelegate {
             return
         }
         guard AstraServerTrust.accepts(trust, host: challenge.protectionSpace.host) else {
+            NotificationCenter.default.post(name: .astraNetworkAccessInvalidated, object: nil)
             Task { @MainActor in NetworkAccessGate.shared.recordCertificateFailure() }
             completionHandler(.cancelAuthenticationChallenge, nil)
             return
@@ -240,8 +242,19 @@ private final class ProxyProbeDelegate: NSObject, URLSessionTaskDelegate {
 
 final class NetworkSecurityGuard {
     static let shared = NetworkSecurityGuard()
+    private var pathMonitor: NWPathMonitor?
+    private let pathMonitorLock = NSLock()
 
     private init() {}
+
+    func observePathChanges(_ onChange: @escaping @Sendable () -> Void) {
+        pathMonitorLock.lock(); defer { pathMonitorLock.unlock() }
+        guard pathMonitor == nil else { return }
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { _ in onChange() }
+        pathMonitor = monitor
+        monitor.start(queue: DispatchQueue(label: "astra.network-path-monitor", qos: .userInitiated))
+    }
 
     func requireSafeConnection() async throws {
         try Task.checkCancellation()
@@ -257,7 +270,11 @@ final class NetworkSecurityGuard {
     /// not proxy evidence; only explicit system proxy configuration is denied.
     static func requireNoSystemProxy() throws {
         guard AppSecurityConfiguration.networkProtectionEnforced else { return }
-        if hasExplicitSystemProxy() { throw NetworkSecurityError.proxyConfigured }
+        if hasExplicitSystemProxy() {
+            NotificationCenter.default.post(name: .astraNetworkAccessInvalidated, object: nil)
+            Task { @MainActor in NetworkAccessGate.shared.rejectProxyConfiguration() }
+            throw NetworkSecurityError.proxyConfigured
+        }
     }
 
     /// A fresh, isolated session reduces connection reuse. URLSession does not

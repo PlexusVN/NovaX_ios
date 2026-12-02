@@ -16,6 +16,8 @@ class AuthDataPolicyTests(unittest.TestCase):
         source += '''
 final class NetworkSecurityGuard {
     static let shared = NetworkSecurityGuard()
+    static func hasExplicitSystemProxy() -> Bool { false }
+    func observePathChanges(_ onChange: @escaping @Sendable () -> Void) {}
     func probeConnection() async -> NetworkProbeResult { fatalError("shared gate must not probe") }
 }
 final class InvalidationCounter: @unchecked Sendable {

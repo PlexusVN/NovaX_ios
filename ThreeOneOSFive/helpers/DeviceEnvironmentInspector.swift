@@ -40,6 +40,36 @@ struct DeviceEnvironmentSnapshot {
     var debugger = false
 }
 
+/// A loaded instrumentation image requests one process-local rejection check.
+/// The loader callback only queues work; inspection, UI and connection shutdown
+/// run asynchronously after returning to the system loader.
+final class DeviceEnvironmentImageEventMonitor: @unchecked Sendable {
+    static let shared = DeviceEnvironmentImageEventMonitor(
+        schedule: { work in DispatchQueue.main.async(execute: work) },
+        verify: {
+            Task { @MainActor in await AppIntegrityRuntime.shared.runtimeImageDidChange() }
+        })
+    private let lock = NSLock()
+    private var signalled = false
+    private let schedule: @Sendable (@escaping @Sendable () -> Void) -> Void
+    private let verify: @Sendable () -> Void
+
+    init(schedule: @escaping @Sendable (@escaping @Sendable () -> Void) -> Void,
+         verify: @escaping @Sendable () -> Void) {
+        self.schedule = schedule; self.verify = verify
+    }
+
+    func observe(_ path: String) {
+        guard AppSecurityConfiguration.deviceEnvironmentEnforced,
+              DeviceEnvironmentInspector.isInstrumentationImage(path) else { return }
+        lock.lock()
+        let shouldSchedule = !signalled
+        signalled = true
+        lock.unlock()
+        if shouldSchedule { schedule(verify) }
+    }
+}
+
 // Apple documents that iterating a dyld image count is not thread safe while
 // images are loading/unloading. Its add-image callback also visits existing
 // images at registration, so retain a bounded process-lifetime snapshot instead.
@@ -53,9 +83,11 @@ private enum EnvironmentLoadedImages {
             var owner = Dl_info()
             guard dladdr(UnsafeRawPointer(header), &owner) != 0, let name = owner.dli_fname else { return }
             let path = String(cString: name)
-            lock.lock(); defer { lock.unlock() }
+            lock.lock()
             if names.count < 4096 { names.insert(path) }
             else { overflow = true }
+            lock.unlock()
+            DeviceEnvironmentImageEventMonitor.shared.observe(path)
         }
     }()
     static func snapshot() -> (images: [String], overflow: Bool) {
@@ -112,6 +144,9 @@ enum DeviceEnvironmentInspector {
             let name = (image as NSString).lastPathComponent.lowercased()
             return tokens.contains { name.contains($0) }
         }
+    }
+    static func isInstrumentationImage(_ path: String) -> Bool {
+        namedImage([path], tokens: tweaks) || namedImage([path], tokens: instruments)
     }
     static func trustedSystemImage(_ image: String) -> Bool {
         image.hasPrefix("/usr/lib/") || image.hasPrefix("/System/Library/")

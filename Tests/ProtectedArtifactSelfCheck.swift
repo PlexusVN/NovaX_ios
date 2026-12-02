@@ -16,6 +16,8 @@ final class CertPinningDelegate: NSObject, URLSessionTaskDelegate {
 final class NetworkSecurityGuard {
     static let shared = NetworkSecurityGuard()
     static func requireNoSystemProxy() throws {}
+    static func hasExplicitSystemProxy() -> Bool { false }
+    func observePathChanges(_ onChange: @escaping @Sendable () -> Void) {}
     func probeConnection() async -> NetworkProbeResult { .unavailable("No network in offline self-check") }
 }
 

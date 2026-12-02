@@ -397,16 +397,6 @@ final class FeaturePatchService: ObservableObject {
 
     private let baseURL = AppSecurityConfiguration.apiOrigin
 
-    private let pinnedSession: URLSession = {
-        let config = URLSessionConfiguration.ephemeral
-        config.httpShouldSetCookies = false
-        config.httpCookieAcceptPolicy = .never
-        config.timeoutIntervalForRequest = 15
-        return URLSession(configuration: config,
-                          delegate: CertPinningDelegate.shared,
-                          delegateQueue: nil)
-    }()
-
     private let cacheDir: URL = {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
@@ -1227,15 +1217,36 @@ final class FeaturePatchService: ObservableObject {
         }
     }
 
-    /// Decorative traffic uses the same device/proxy policy as API traffic,
-    /// including a recheck when URLSession reuses a previously trusted socket.
+    /// Revoking access tears down this download's own socket/session. Register
+    /// before the final generation check so a concurrent revocation either
+    /// fails that check or permanently invalidates this session before dispatch.
     private func downloadCatalogImage(_ remoteURL: URL) async throws -> (Data, URLResponse) {
         try await AppIntegrityRuntime.shared.requireAllowed(force: true)
         try NetworkSecurityGuard.requireNoSystemProxy()
         let generation = try await NetworkAccessGate.shared.requireAllowed()
+        let config = URLSessionConfiguration.ephemeral
+        config.httpShouldSetCookies = false
+        config.httpCookieAcceptPolicy = .never
+        config.urlCredentialStorage = nil
+        config.urlCache = nil
+        config.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        config.timeoutIntervalForRequest = 15
+        config.timeoutIntervalForResource = 30
+        let session = URLSession(configuration: config,
+                                 delegate: CertPinningDelegate.shared, delegateQueue: nil)
+        let notifications = NotificationCenter.default
+        let observer = notifications.addObserver(forName: .astraNetworkAccessInvalidated,
+            object: nil, queue: nil) { _ in session.invalidateAndCancel() }
+        defer {
+            notifications.removeObserver(observer)
+            session.invalidateAndCancel()
+        }
         try Task.checkCancellation()
         try NetworkAccessGate.shared.validateGeneration(generation)
-        let result = try await pinnedSession.data(from: remoteURL)
+        try NetworkSecurityGuard.requireNoSystemProxy()
+        let result = try await withTaskCancellationHandler(operation: {
+            try await session.data(from: remoteURL)
+        }, onCancel: { session.invalidateAndCancel() })
         try Task.checkCancellation()
         try await AppIntegrityRuntime.shared.requireAllowed(force: true)
         try NetworkSecurityGuard.requireNoSystemProxy()
@@ -1278,7 +1289,7 @@ final class FeaturePatchService: ObservableObject {
                 print("[FeaturePatch] category image downloaded & cached: \(category.name) (ID: \(category.id))")
             }
         } catch {
-            print("[FeaturePatch] category image download error for \(category.name): \(error)")
+            print("[FeaturePatch] category image unavailable (IM01)")
         }
     }
 
@@ -1317,7 +1328,7 @@ final class FeaturePatchService: ObservableObject {
                 print("[FeaturePatch] patch image downloaded & cached: \(patch.name) (ID: \(patch.id))")
             }
         } catch {
-            print("[FeaturePatch] patch image download error for \(patch.name): \(error)")
+            print("[FeaturePatch] patch image unavailable (IM02)")
         }
     }
 

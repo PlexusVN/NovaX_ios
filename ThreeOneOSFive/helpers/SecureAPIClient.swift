@@ -14,6 +14,15 @@ enum SecureAPIError: LocalizedError {
     }
 }
 
+enum APITransportError {
+    static func sanitized(_ error: Error) -> Error {
+        // Keep the typed network code used by retry/auth handling while dropping
+        // failing URLs, underlying errors and request metadata from NSError.
+        if let transport = error as? URLError { return URLError(transport.code) }
+        return error
+    }
+}
+
 /// Cancellation can arrive before the URLSession operation exists. Installing
 /// its cancellation closure afterwards must still cancel exactly that operation.
 final class APIRequestCancellation: @unchecked Sendable {
@@ -46,6 +55,7 @@ final class APIRequestRegistry: @unchecked Sendable {
     private let lock = NSLock()
     private var revision: UInt64 = 0
     private var active: [UUID: APIRequestCancellation] = [:]
+    private var currentSession: URLSession?
     var epoch: UInt64 {
         lock.lock(); defer { lock.unlock() }
         return revision
@@ -59,13 +69,29 @@ final class APIRequestRegistry: @unchecked Sendable {
     func remove(_ id: UUID) {
         lock.lock(); active.removeValue(forKey: id); lock.unlock()
     }
+    /// Build lazily only after the caller has acquired fresh gate authority.
+    /// The same lock fences creation against synchronous revocation, so an old
+    /// epoch can neither obtain nor create a replacement connection pool.
+    func session(expectedEpoch: UInt64, make: () -> URLSession) throws -> URLSession {
+        lock.lock(); defer { lock.unlock() }
+        guard revision == expectedEpoch else { throw CancellationError() }
+        if let currentSession { return currentSession }
+        let created = make()
+        currentSession = created
+        return created
+    }
     func cancelActive() {
         lock.lock()
         revision &+= 1
         let snapshot = Array(active.values)
         active.removeAll()
+        let oldSession = currentSession
+        currentSession = nil
         lock.unlock()
         snapshot.forEach { $0.cancel() }
+        // Close pooled connections as well as cancelling individual tasks.
+        // A recovered request receives a different ephemeral URLSession.
+        oldSession?.invalidateAndCancel()
     }
 }
 
@@ -125,11 +151,17 @@ enum SecureAPIEndpointPolicy {
 final class SecureAPIClient {
     static let shared = SecureAPIClient()
 
-    private let session: URLSession
     private let requests = APIRequestRegistry()
     private var invalidationObserver: NSObjectProtocol?
 
     private init() {
+        let requests = self.requests
+        invalidationObserver = NotificationCenter.default.addObserver(
+            forName: .astraNetworkAccessInvalidated, object: nil, queue: nil
+        ) { _ in requests.cancelActive() }
+    }
+
+    private static func makeSession() -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
         configuration.httpCookieAcceptPolicy = .never
@@ -138,18 +170,13 @@ final class SecureAPIClient {
         configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         configuration.timeoutIntervalForRequest = 20
         configuration.timeoutIntervalForResource = 180
-        let apiSession = URLSession(configuration: configuration,
+        return URLSession(configuration: configuration,
                                     delegate: CertPinningDelegate.shared, delegateQueue: nil)
-        session = apiSession
-        let requests = self.requests
-        invalidationObserver = NotificationCenter.default.addObserver(
-            forName: .astraNetworkAccessInvalidated, object: nil, queue: nil
-        ) { _ in requests.cancelActive() }
     }
 
     deinit {
         if let invalidationObserver { NotificationCenter.default.removeObserver(invalidationObserver) }
-        session.invalidateAndCancel()
+        requests.cancelActive()
     }
 
     static func validateURL(_ url: URL) throws {
@@ -175,12 +202,14 @@ final class SecureAPIClient {
         let cancellation = APIRequestCancellation()
         try requests.register(cancellation, id: id, expectedEpoch: epoch)
         defer { requests.remove(id); cancellation.clear() }
+        let session = try requests.session(expectedEpoch: epoch, make: Self.makeSession)
         try Task.checkCancellation()
         let operation = Task { [session] in
             try Task.checkCancellation()
             guard !cancellation.isCancelled else { throw CancellationError() }
             try NetworkSecurityGuard.requireNoSystemProxy()
-            return try await session.data(for: request)
+            do { return try await session.data(for: request) }
+            catch { throw APITransportError.sanitized(error) }
         }
         cancellation.install { operation.cancel() }
         let (data, response) = try await withTaskCancellationHandler(operation: {
@@ -204,12 +233,14 @@ final class SecureAPIClient {
         let cancellation = APIRequestCancellation()
         try requests.register(cancellation, id: id, expectedEpoch: epoch)
         defer { requests.remove(id); cancellation.clear() }
+        let session = try requests.session(expectedEpoch: epoch, make: Self.makeSession)
         try Task.checkCancellation()
         let operation = Task { [session] in
             try Task.checkCancellation()
             guard !cancellation.isCancelled else { throw CancellationError() }
             try NetworkSecurityGuard.requireNoSystemProxy()
-            return try await session.download(for: request)
+            do { return try await session.download(for: request) }
+            catch { throw APITransportError.sanitized(error) }
         }
         cancellation.install { operation.cancel() }
         let (file, response) = try await withTaskCancellationHandler(operation: {

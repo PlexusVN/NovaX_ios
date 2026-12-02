@@ -113,11 +113,7 @@ struct ThreeOneOSFiveApp: App {
                         .transition(.opacity)
                         .zIndex(3)
                 }
-                // An authenticated user must still reach local OFF/recovery
-                // during an outage. Explicit proxy/MITM blocks remain modal;
-                // API and online apply keep enforcing their own network gate.
-                if AppSecurityConfiguration.networkProtectionEnforced && !networkAccess.isAllowed
-                    && (authManager.authState != .verified || networkAccess.state == .blocked) {
+                if AppSecurityConfiguration.networkProtectionEnforced && !networkAccess.isAllowed {
                     NetworkAccessBlockedView(gate: networkAccess)
                         .zIndex(100)
                 }
