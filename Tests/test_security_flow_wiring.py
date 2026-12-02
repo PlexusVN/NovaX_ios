@@ -17,18 +17,25 @@ class SecurityFlowWiringTests(unittest.TestCase):
         self.assertIn('static let localIntegrityEnforced = false', source('helpers/AppSecurityConfiguration.swift'))
         self.assertIn('guard enforcesIntegrity else', text)
         self.assertIn('acceptedResult=nil; allowed=true; blocked=false; failureDetail=nil', text)
+        startup = text.split('public static func checkAtLaunch()')[1].split('public static func checkAfterLogin()')[0]
+        self.assertLess(startup.index('guard !AppSecurityConfiguration.authAndDataProtectionOnly'),
+                        startup.index('current().map'))
+        self.assertIn('if !enforcesIntegrity { allowed=true }', text)
         text = source('helpers/DeviceEnvironmentInspector.swift')
         probes = text.split('static func inspect()')[1]
         self.assertNotIn('runtimeSnapshot()', probes)
         self.assertNotIn('signalMask: 0)', probes)
         self.assertEqual(probes.count('return .unverified'), 2)
 
-    def test_api_trust_requires_both_system_trust_and_pin(self):
+    def test_api_trust_keeps_system_trust_with_optional_pin_policy(self):
         text = source('views/SecurityUtils.swift').split('enum AstraServerTrust {')[1].split('final class CertPinningDelegate')[0]
         self.assertIn('guard SecTrustEvaluateWithError', text)
+        self.assertLess(text.index('guard SecTrustEvaluateWithError'),
+                        text.index('if AppSecurityConfiguration.authAndDataProtectionOnly { return true }'))
         self.assertIn('if leafCertificatePins.contains(pin) { return true }', text)
         self.assertTrue(text.rstrip().endswith('return false\n    }\n}'))
         self.assertIn('AppSecurityConfiguration.tlsCertificatePins', text)
+        self.assertIn('static let authAndDataProtectionOnly = true', source('helpers/AppSecurityConfiguration.swift'))
 
     def test_release_snapshot_and_pinned_transport_errors(self):
         text = source('helpers/ProtectedDownloadService.swift')

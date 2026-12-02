@@ -91,7 +91,7 @@ final class DeviceIdentityService {
         try check(IntegrityCommitBarrier.count==1,"active native commit remains tracked after block")
         var denied=false
         do { try IntegrityCommitBarrier.requireAllowed() } catch IntegrityError.invalid { denied=true }
-        try check(denied,"new operations denied after integrity failure")
+        try check(!denied,"disabled app integrity cannot deny new operations")
         finish.signal();ended.wait()
         try check(IntegrityCommitBarrier.count==0,"shutdown barrier drains only after real native work completes")
         let controlled=ControlledIntegrityInspection()
@@ -148,7 +148,10 @@ final class DeviceIdentityService {
         try check(beforeRejection && !afterRejection && rejectedRuntime.blocked && rejectedRuntime.acceptedResult == nil,"integrity rejection clears a previously accepted report")
         let signal=DeviceEnvironmentResult(checkedMask:0x23e0,signalMask:64)
         AntiTamper.recordCommitFailure(signal)
-        try check(AntiTamper.checkAtLaunch().environment.state == .blocked,"commit-time violation remains latched after the injected image disappears")
+        _ = AntiTamper.checkAtLaunch()
+        try check(!AntiTamper.hasPendingSecuritySignal,"disabled app inspection does not latch or report environment signals")
+        AntiTamper.reportCrackAndLockMachine(reason:"fixture",details:[:])
+        try check(!AntiTamper.hasPendingSecuritySignal,"disabled anti-tamper report cannot lock or signal")
     }
 }
 

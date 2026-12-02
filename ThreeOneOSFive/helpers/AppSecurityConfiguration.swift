@@ -2,9 +2,9 @@ import Foundation
 
 /// Production public configuration. Private signing/master keys stay on the server.
 enum AppSecurityConfiguration {
-    // Owner-selected network-only client policy. ESign/KSign installs need no
-    // release seal, App Store receipt, Team ID, debugger or jailbreak checks.
-    // Server key/session/proof authorization and encrypted delivery stay on.
+    // Owner-selected policy: authentication and encrypted, signed data remain.
+    // Extra app/environment inspection and proxy/pin restrictions are disabled.
+    static let authAndDataProtectionOnly = true
     static let localIntegrityEnforced = false
     static let apiOrigin = "https://zynox.click"
     static let apiHost = "zynox.click"

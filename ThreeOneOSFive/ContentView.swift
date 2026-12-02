@@ -9,8 +9,6 @@ struct ContentView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var updateManager: UpdateManager
     @State private var tabNavigation: AppTabNavigationState
-    @State private var heartbeatTimer: Timer?
-    @Environment(\.scenePhase) private var scenePhase
     @Namespace private var tabAnimationNamespace
     @State private var showLoginSuccessPopup = false
     @State private var showSettings = false
@@ -54,14 +52,6 @@ struct ContentView: View {
         }
         .onAppear {
             tabNavigation.reconcileSelection(with: featureVisibility)
-            startHeartbeat()
-        }
-        .onDisappear {
-            heartbeatTimer?.invalidate()
-            heartbeatTimer = nil
-        }
-        .onChange(of: scenePhase) { phase in
-            if phase == .active { startHeartbeat() }
         }
     }
 
@@ -243,18 +233,6 @@ struct ContentView: View {
             wallpapersEnabled: false,
             wallpapersSupported: false
         )
-    }
-
-    private func startHeartbeat() {
-        heartbeatTimer?.invalidate()
-        heartbeatTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { _ in
-            Task { @MainActor in
-                if authManager.authState == .verified {
-                    let _ = DecoyAuth.checkLicenseIntegrity(authManager.licenseKey)
-                    let _ = DecoyAuth.validateHMAC(key: authManager.licenseKey, payload: authManager.hwid)
-                }
-            }
-        }
     }
 
     private var selectedVisibleSection: AppSection {

@@ -132,6 +132,7 @@ enum AstraServerTrust {
         SecTrustSetPolicies(trust, SecPolicyCreateSSL(true, host as CFString))
         var trustError: CFError?
         guard SecTrustEvaluateWithError(trust, &trustError) else { return false }
+        if AppSecurityConfiguration.authAndDataProtectionOnly { return true }
 
         if let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate] {
             for certificate in chain {
@@ -164,6 +165,17 @@ final class CertPinningDelegate: NSObject, URLSessionTaskDelegate {
 
     private func handle(_ challenge: URLAuthenticationChallenge,
                         completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        if AppSecurityConfiguration.authAndDataProtectionOnly {
+            guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+                  challenge.protectionSpace.host.caseInsensitiveCompare(AstraServerTrust.protectedHost) == .orderedSame else {
+                completionHandler(.cancelAuthenticationChallenge, nil)
+                return
+            }
+            // URLSession performs ordinary certificate and hostname validation.
+            // No custom trust credential, pin allowlist or proxy inspection.
+            completionHandler(.performDefaultHandling, nil)
+            return
+        }
         guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
               challenge.protectionSpace.host.caseInsensitiveCompare(AstraServerTrust.protectedHost) == .orderedSame,
               let trust = challenge.protectionSpace.serverTrust else {
@@ -245,6 +257,7 @@ final class NetworkSecurityGuard {
     private init() {}
 
     func requireSafeConnection() async throws {
+        try Task.checkCancellation()
         switch await probeConnection() {
         case .allowed: return
         case .blocked(let message), .unavailable(let message):
@@ -257,6 +270,7 @@ final class NetworkSecurityGuard {
     /// server-trust challenge was verified, the result remains unavailable.
     /// The probe never calls SecureAPIClient and never carries API credentials.
     func probeConnection() async -> NetworkProbeResult {
+        if AppSecurityConfiguration.authAndDataProtectionOnly { return .allowed }
         if Self.hasExplicitSystemProxy() {
             return .blocked(NetworkSecurityError.proxyConfigured.localizedDescription)
         }

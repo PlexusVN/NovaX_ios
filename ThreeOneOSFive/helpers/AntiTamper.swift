@@ -85,7 +85,10 @@ public enum AntiTamper {
     private static var latest=SecurityCheckResult(mask:0)
     private static var hasSignal=false
     private static var commitFailure:DeviceEnvironmentResult?
-    public static var hasPendingSecuritySignal: Bool { lock.lock(); defer { lock.unlock() }; return hasSignal }
+    public static var hasPendingSecuritySignal: Bool {
+        guard !AppSecurityConfiguration.authAndDataProtectionOnly else { return false }
+        lock.lock(); defer { lock.unlock() }; return hasSignal
+    }
     public static var isPermanentlyLocked: Bool { false }
     static var lastResult: SecurityCheckResult { lock.lock(); defer { lock.unlock() }; return latest }
     @inline(__always) private static func c0(_ seal: ReleaseSeal) -> Bool {
@@ -173,6 +176,9 @@ public enum AntiTamper {
             regularExecutable:attributes?[.type] as? FileAttributeType == .typeRegular,memoryTextHash:memoryHash,loadedImages:images,debugger:isDebuggerAttached)
     }
     public static func checkAtLaunch() -> SecurityCheckResult {
+        // Disabled checks produce no measurement and do not pretend to attest
+        // the executable or device. Callers use the explicit policy instead.
+        guard !AppSecurityConfiguration.authAndDataProtectionOnly else { return lastResult }
         let image=current().map { inspect($0,verifier:.shared) } ?? SecurityCheckResult(mask:0)
         let environment=DeviceEnvironmentInspector.inspect()
         lock.lock(); let latched=commitFailure; lock.unlock()
@@ -186,8 +192,12 @@ public enum AntiTamper {
         !AppSecurityConfiguration.localIntegrityEnforced || checkAtLaunch().permitsProtectedOperation
     }
     @discardableResult public static func periodicCheck() -> SecurityCheckResult { checkAtLaunch() }
-    public static func reportCrackAndLockMachine(reason: String, details: [String:Any]) { lock.lock(); hasSignal=true; lock.unlock() }
+    public static func reportCrackAndLockMachine(reason: String, details: [String:Any]) {
+        guard !AppSecurityConfiguration.authAndDataProtectionOnly else { return }
+        lock.lock(); hasSignal=true; lock.unlock()
+    }
     static func recordCommitFailure(_ result:DeviceEnvironmentResult) {
+        guard !AppSecurityConfiguration.authAndDataProtectionOnly else { return }
         guard result.state == .blocked else { return }
         lock.lock(); commitFailure=result; hasSignal=true; lock.unlock()
     }
@@ -195,8 +205,12 @@ public enum AntiTamper {
 enum IntegrityCommitBarrier {
     private static let lock=NSLock(); private static var blocked=false; private static var writers=0
     static var count:Int { lock.lock(); defer { lock.unlock() }; return writers }
-    static func block() { lock.lock(); blocked=true; lock.unlock() }
+    static func block() {
+        guard AppSecurityConfiguration.localIntegrityEnforced else { return }
+        lock.lock(); blocked=true; lock.unlock()
+    }
     static func requireAllowed() throws {
+        guard AppSecurityConfiguration.localIntegrityEnforced else { return }
         lock.lock(); defer { lock.unlock() }; if blocked { throw IntegrityError.invalid }
     }
     static func withCommit<T>(_ action:() throws -> T) throws -> T {
@@ -209,7 +223,9 @@ enum IntegrityCommitBarrier {
                 throw IntegrityError.invalid
             }
         }
-        lock.lock(); if blocked { lock.unlock(); throw IntegrityError.invalid }; writers += 1; lock.unlock()
+        lock.lock()
+        if blocked && AppSecurityConfiguration.localIntegrityEnforced { lock.unlock(); throw IntegrityError.invalid }
+        writers += 1; lock.unlock()
         defer { lock.lock(); writers -= 1; lock.unlock() }
         return try action()
     }
@@ -232,6 +248,7 @@ enum IntegrityCommitBarrier {
          terminate:@escaping @Sendable () -> Void = {},
          enforcesIntegrity:Bool = AppSecurityConfiguration.localIntegrityEnforced) {
         self.inspect=inspect; self.terminate=terminate; self.enforcesIntegrity=enforcesIntegrity
+        if !enforcesIntegrity { allowed=true }
     }
     func configureReporter(_ value:@escaping (SecurityCheckResult) async -> Void) { reporter=value }
     func setActive(_ value:Bool) {

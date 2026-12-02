@@ -112,7 +112,7 @@ struct ThreeOneOSFiveApp: App {
                         .transition(.opacity)
                         .zIndex(3)
                 }
-                if !networkAccess.isAllowed {
+                if !AppSecurityConfiguration.authAndDataProtectionOnly && !networkAccess.isAllowed {
                     NetworkAccessBlockedView(gate: networkAccess)
                         .zIndex(100)
                 }

@@ -66,8 +66,8 @@ struct NetworkAccessPolicy {
     }
 }
 
-/// This gate verifies Astra's own network path. It neither enumerates installed
-/// roots nor observes iOS Certificate Trust Settings switches.
+/// Auth/data-only distribution relies on real HTTPS request errors. The older
+/// optional path policy remains injectable for its isolated regression checks.
 @MainActor
 final class NetworkAccessGate: ObservableObject {
     typealias State = NetworkAccessPolicy.State
@@ -85,21 +85,25 @@ final class NetworkAccessGate: ObservableObject {
     private let clock: () -> TimeInterval
     private let sleep: @Sendable (TimeInterval) async throws -> Void
     private let automaticallyPoll: Bool
+    private let enforcesNetworkPolicy: Bool
 
     private convenience init() {
-        self.init(probe: { await NetworkSecurityGuard.shared.probeConnection() })
+        self.init(probe: { await NetworkSecurityGuard.shared.probeConnection() },
+                  enforcesNetworkPolicy: !AppSecurityConfiguration.authAndDataProtectionOnly)
     }
 
     init(probe: @escaping @Sendable () async -> NetworkProbeResult,
          clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
          sleep: @escaping @Sendable (TimeInterval) async throws -> Void = {
              try await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000))
-         }, automaticallyPoll: Bool = true) {
+         }, automaticallyPoll: Bool = true, enforcesNetworkPolicy: Bool = true) {
         self.probe = probe; self.clock = clock; self.sleep = sleep
         self.automaticallyPoll = automaticallyPoll
+        self.enforcesNetworkPolicy = enforcesNetworkPolicy
+        if !enforcesNetworkPolicy { state = .allowed }
     }
 
-    var isAllowed: Bool { active && policy.isAllowed(now: clock()) }
+    var isAllowed: Bool { !enforcesNetworkPolicy || (active && policy.isAllowed(now: clock())) }
 
     var blockingMessage: String? {
         if isAllowed { return nil }
@@ -119,6 +123,10 @@ final class NetworkAccessGate: ObservableObject {
         pending?.task.cancel(); pending = nil
         pollingTask?.cancel(); pollingTask = nil
         expiryTask?.cancel(); expiryTask = nil
+        guard enforcesNetworkPolicy else {
+            state = .allowed; failureDetail = nil
+            return
+        }
         invalidate(active ? .checking : .unavailable,
                    detail: active ? nil : "Ứng dụng cần hoạt động để xác minh kết nối bảo mật.")
         guard active else { return }
@@ -137,6 +145,7 @@ final class NetworkAccessGate: ObservableObject {
     }
 
     func checkNow() async {
+        guard enforcesNetworkPolicy else { return }
         guard active else { return }
         if !policy.isAllowed(now: clock()), state == .allowed {
             invalidate(.checking)
@@ -163,6 +172,7 @@ final class NetworkAccessGate: ObservableObject {
 
     func requireAllowed() async throws -> UInt64 {
         try Task.checkCancellation()
+        guard enforcesNetworkPolicy else { return 0 }
         guard active else { throw NetworkAccessError.denied(blockingMessage ?? "Ứng dụng chưa hoạt động.") }
         if !policy.isAllowed(now: clock()) { await checkNow() }
         try Task.checkCancellation()
@@ -171,6 +181,8 @@ final class NetworkAccessGate: ObservableObject {
     }
 
     func validateGeneration(_ generation: UInt64) throws {
+        try Task.checkCancellation()
+        guard enforcesNetworkPolicy else { return }
         guard active, policy.permits(generation, now: clock()) else {
             if state == .allowed, !policy.isAllowed(now: clock()) { invalidate(.checking) }
             throw NetworkAccessError.networkChanged
@@ -180,6 +192,7 @@ final class NetworkAccessGate: ObservableObject {
     /// A rejected API TLS challenge revokes an allowed probe immediately. It is
     /// not a report of all trusted roots and never creates a server strike.
     func rejectPinnedConnection() {
+        guard enforcesNetworkPolicy else { return }
         epoch &+= 1
         pending?.task.cancel(); pending = nil
         expiryTask?.cancel(); expiryTask = nil
