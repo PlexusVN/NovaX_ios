@@ -112,7 +112,8 @@ actor DelayedProbe {
         source = source.split('/// All authenticated API traffic')[0]
         source = source.replace('import Foundation', 'import Foundation\n#if canImport(FoundationNetworking)\nimport FoundationNetworking\n#endif', 1)
         source += r'''
-final class TrackingSession: URLSession, @unchecked Sendable {
+class URLSession { func invalidateAndCancel() {} }
+final class TrackingSession: URLSession {
     var wasInvalidated = false
     override func invalidateAndCancel() { wasInvalidated = true; super.invalidateAndCancel() }
 }
@@ -123,7 +124,7 @@ final class TrackingSession: URLSession, @unchecked Sendable {
         let cancellation = APIRequestCancellation()
         let requestID = UUID()
         try registry.register(cancellation, id: requestID, expectedEpoch: epoch)
-        let first = TrackingSession(configuration: .ephemeral)
+        let first = TrackingSession()
         let session = try registry.session(expectedEpoch: epoch, make: { first })
         precondition(session === first)
         registry.cancelActive()
@@ -132,7 +133,7 @@ final class TrackingSession: URLSession, @unchecked Sendable {
             _ = try registry.session(expectedEpoch: epoch, make: { fatalError("stale epoch created a session") })
             preconditionFailure("stale session authority accepted")
         } catch is CancellationError {}
-        let second = TrackingSession(configuration: .ephemeral)
+        let second = TrackingSession()
         let recovered = try registry.session(expectedEpoch: registry.epoch, make: { second })
         precondition(recovered === second && recovered !== first && !second.wasInvalidated)
         registry.remove(requestID)
