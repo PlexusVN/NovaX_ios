@@ -32,9 +32,9 @@ final class DeviceIdentityService {
         let executable=Data(base64Encoded:fixture["executableBase64"] as! String)!,key=Data(base64Encoded:fixture["publicKey"] as! String)!
         let verifier=ServerSignatureVerifier(trustedPublicKeys:["integrity-public-test-key":key])
         let image=try ReleaseImage.read(executable),hash=image.sections.first { $0.name == "__text" }!.sha256
-        func inspect(seal:Data?=nil,binary:Data?=nil,bundle:String="com.apple.mobile.MobileHouseArrest",build:String="1306",regular:Bool=true,memory:String?=nil,images:[String]=["/App/AstraQA","/usr/lib/libSystem.B.dylib"],debugger:Bool=false)->SecurityCheckResult {
+        func inspect(seal:Data?=nil,binary:Data?=nil,bundle:String="com.apple.mobile.MobileHouseArrest",build:String="1306",regular:Bool=true,memory:String?=nil,images:[String]=["/App/NovaXQA","/usr/lib/libSystem.B.dylib"],debugger:Bool=false)->SecurityCheckResult {
             AntiTamper.inspect(ReleaseInspection(data:seal ?? sealData,executable:binary ?? executable,bundleID:bundle,version:"1.2.7",build:build,
-                executableName:"AstraQA",regularExecutable:regular,memoryTextHash:memory ?? hash,loadedImages:images,debugger:debugger),verifier:verifier)
+                executableName:"NovaXQA",regularExecutable:regular,memoryTextHash:memory ?? hash,loadedImages:images,debugger:debugger),verifier:verifier)
         }
         func changed(_ mutate:(inout [String:Any])->Void)throws->Data { var doc=document;mutate(&doc);return try ProtectedArtifactDecoder.canonicalData(doc) }
         try check(inspect().mask==1023,"all ten release checks pass on the approved image")
@@ -51,17 +51,17 @@ final class DeviceIdentityService {
         var injected=executable;injected[300] ^= 1
         try check(inspect(binary:injected).mask & 128 == 0,"check 08 linked library alteration")
         try check(inspect(images:["/private/tmp/unknown.dylib"]).mask & 256 == 0,"check 09 unexpected loaded image")
-        let ownMain="/App/AstraQA.app/AstraQA"
-        try check(inspect(images:[ownMain,"/App/AstraQA.app/Frameworks/libSystem.B.dylib"]).mask==1023,"own approved framework is allowed")
+        let ownMain="/App/NovaXQA.app/NovaXQA"
+        try check(inspect(images:[ownMain,"/App/NovaXQA.app/Frameworks/libSystem.B.dylib"]).mask==1023,"own approved framework is allowed")
         try check(inspect(images:[ownMain,"/Other.app/Frameworks/libSystem.B.dylib"]).mask & 256 == 0,"foreign app framework with approved basename is denied")
-        try check(inspect(images:[ownMain,"/App/AstraQA.app/Frameworks/../../Other.app/Frameworks/libSystem.B.dylib"]).mask & 256 == 0,"framework dot-segment escape is denied")
+        try check(inspect(images:[ownMain,"/App/NovaXQA.app/Frameworks/../../Other.app/Frameworks/libSystem.B.dylib"]).mask & 256 == 0,"framework dot-segment escape is denied")
         try check(inspect(images:[ownMain,"/System/Library/../../tmp/libSystem.B.dylib"]).mask & 256 == 0,"system-prefix dot-segment escape is denied")
         try check(inspect(images:[ownMain,"/private/preboot/Cryptexes/OS/usr/lib/libSystem.B.dylib"]).mask==1023,"private preboot Cryptex system library remains allowed")
         try check(inspect(images:[ownMain,"/System/Volumes/Preboot/Cryptexes/OS/usr/lib/libSystem.B.dylib"]).mask==1023,"System Volumes Cryptex system library remains allowed")
-        let frameworkFixture=FileManager.default.temporaryDirectory.appendingPathComponent("astra-framework-check-"+UUID().uuidString,isDirectory:true)
+        let frameworkFixture=FileManager.default.temporaryDirectory.appendingPathComponent("novax-framework-check-"+UUID().uuidString,isDirectory:true)
         try FileManager.default.createDirectory(at:frameworkFixture,withIntermediateDirectories:true)
         defer { try? FileManager.default.removeItem(at:frameworkFixture) }
-        let app=frameworkFixture.appendingPathComponent("AstraQA.app",isDirectory:true)
+        let app=frameworkFixture.appendingPathComponent("NovaXQA.app",isDirectory:true)
         let frameworks=app.appendingPathComponent("Frameworks",isDirectory:true)
         let foreign=frameworkFixture.appendingPathComponent("Other.app/Frameworks",isDirectory:true)
         try FileManager.default.createDirectory(at:frameworks,withIntermediateDirectories:true)
@@ -69,11 +69,11 @@ final class DeviceIdentityService {
         let target=foreign.appendingPathComponent("libSystem.B.dylib")
         try Data().write(to:target)
         try FileManager.default.createSymbolicLink(at:frameworks.appendingPathComponent("libSystem.B.dylib"),withDestinationURL:target)
-        try check(inspect(images:[app.appendingPathComponent("AstraQA").path,frameworks.appendingPathComponent("libSystem.B.dylib").path]).mask & 256 == 0,"framework symlink escape to another app is denied")
+        try check(inspect(images:[app.appendingPathComponent("NovaXQA").path,frameworks.appendingPathComponent("libSystem.B.dylib").path]).mask & 256 == 0,"framework symlink escape to another app is denied")
         let linkedApp=frameworkFixture.appendingPathComponent("Linked.app",isDirectory:true)
         try FileManager.default.createDirectory(at:linkedApp,withIntermediateDirectories:true)
         try FileManager.default.createSymbolicLink(at:linkedApp.appendingPathComponent("Frameworks",isDirectory:true),withDestinationURL:foreign)
-        try check(inspect(images:[linkedApp.appendingPathComponent("AstraQA").path,linkedApp.appendingPathComponent("Frameworks/libSystem.B.dylib").path]).mask & 256 == 0,"Frameworks directory symlink cannot move the allowed root outside the app")
+        try check(inspect(images:[linkedApp.appendingPathComponent("NovaXQA").path,linkedApp.appendingPathComponent("Frameworks/libSystem.B.dylib").path]).mask & 256 == 0,"Frameworks directory symlink cannot move the allowed root outside the app")
         try check(inspect(debugger:true).mask & 512 == 0,"check 10 debugger attachment")
         var resigned=executable;resigned.append(Data(repeating:0xa5,count:64));resigned[332]=64
         try check(inspect(binary:resigned).mask==1023,"code signature replacement preserves approved code checks")
@@ -91,7 +91,7 @@ final class DeviceIdentityService {
         try check(IntegrityCommitBarrier.count==1,"active native commit remains tracked after block")
         var denied=false
         do { try IntegrityCommitBarrier.requireAllowed() } catch IntegrityError.invalid { denied=true }
-        try check(denied,"new operations denied after integrity failure")
+        try check(denied,"enabled device protection prevents new commits after a process-local block")
         finish.signal();ended.wait()
         try check(IntegrityCommitBarrier.count==0,"shutdown barrier drains only after real native work completes")
         let controlled=ControlledIntegrityInspection()
@@ -120,7 +120,7 @@ final class DeviceIdentityService {
         try check(accepted && acceptedRuntime.acceptedResult?.releaseID==approved.releaseID,"current epoch publishes its accepted report snapshot")
         acceptedInspection.finishFirst.signal()
         let supersededAllowed=await superseded.value
-        try check(!supersededAllowed && AntiTamper.lastResult.isCompromised,"stale global completion is ignored by runtime authorization")
+        try check(!supersededAllowed && AntiTamper.lastResult.mask == 0,"stale environment-only completion is ignored by runtime authorization")
         try check(acceptedRuntime.allowed && acceptedRuntime.acceptedResult?.releaseID==approved.releaseID
             && acceptedRuntime.acceptedResult?.sealDigest==approved.sealDigest,"accepted report does not follow stale global lastResult")
         acceptedRuntime.setActive(false)
@@ -148,7 +148,12 @@ final class DeviceIdentityService {
         try check(beforeRejection && !afterRejection && rejectedRuntime.blocked && rejectedRuntime.acceptedResult == nil,"integrity rejection clears a previously accepted report")
         let signal=DeviceEnvironmentResult(checkedMask:0x23e0,signalMask:64)
         AntiTamper.recordCommitFailure(signal)
-        try check(AntiTamper.checkAtLaunch().environment.state == .blocked,"commit-time violation remains latched after the injected image disappears")
+        _ = AntiTamper.checkAtLaunch()
+        try check(AntiTamper.hasPendingSecuritySignal && AntiTamper.lastResult.environment.state == .blocked,
+                  "commit-time Frida observation is latched even without IPA seal enforcement")
+        AntiTamper.reportCrackAndLockMachine(reason:"fixture",details:[:])
+        try check(AntiTamper.hasPendingSecuritySignal && !AntiTamper.isPermanentlyLocked,
+                  "local runtime rejection never permanently locks the license or device")
     }
 }
 

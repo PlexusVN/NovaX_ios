@@ -10,7 +10,7 @@ import re
 import struct
 import sys
 
-MARKER = b"ASTRA_HASH_MARKER:"
+MARKER = b"NOVAX_HASH_MARKER:"
 EMPTY = b"0" * 64
 LC_SEGMENT_64 = 0x19
 MH_MAGIC_64 = 0xFEEDFACF

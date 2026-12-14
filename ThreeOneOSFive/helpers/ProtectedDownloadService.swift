@@ -37,13 +37,13 @@ enum ProtectedDownloadError: LocalizedError {
             case "replay_detected":
                 return "Yêu cầu tải không còn hợp lệ. Hãy thử lại để tạo yêu cầu mới."
             case "device_recovery_required", "device_already_enrolled":
-                return "Quyền thiết bị chưa đồng bộ. Hãy thử tải lại để Astra xác minh đúng key và HWID; nếu vẫn lỗi, gửi mã hỗ trợ: \(code)."
+                return "Quyền thiết bị chưa đồng bộ. Hãy thử tải lại để NovaX xác minh đúng key và HWID; nếu vẫn lỗi, gửi mã hỗ trợ: \(code)."
             case "device_key_invalid", "device_signature_invalid", "device_proof_missing", "hwid_mismatch":
                 return "Máy chủ chưa xác minh được định danh thiết bị. Hãy thử tải lại; nếu vẫn lỗi, gửi hỗ trợ mã: \(code)."
             case "recipient_upgrade_required", "recipient_enrollment_required", "device_environment_upgrade_required", "protocol_required":
                 return "Bản cài đặt chưa đáp ứng giao thức bảo mật hiện tại. Hãy cài đúng bản ứng dụng mới nhất được cung cấp."
             case "download_server_update_required":
-                return "Máy chủ chưa hỗ trợ luồng tải ổn định của bản Astra này. Hãy cập nhật server rồi thử lại. Mã: download_server_update_required."
+                return "Máy chủ chưa hỗ trợ luồng tải ổn định của bản NovaX này. Hãy cập nhật server rồi thử lại. Mã: download_server_update_required."
             case "app_integrity_rejected", "integrity_report_invalid", "release_upgrade_required":
                 return "Máy chủ chưa chấp nhận bản ứng dụng này. Hãy dùng đúng IPA được cung cấp và liên hệ hỗ trợ nếu vẫn lỗi."
             case "device_environment_rejected", "device_jailbreak_quarantined":
@@ -257,10 +257,10 @@ final class ProtectedDownloadService: ObservableObject {
         request.httpMethod = "POST"
         request.timeoutInterval = path.hasSuffix("/content") ? 120 : 20
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("tls-pinned-v1", forHTTPHeaderField: "X-Astra-Response-Mode")
+        request.setValue("tls-pinned-v1", forHTTPHeaderField: "X-NovaX-Response-Mode")
         // Compatibility hint for clear upgrade errors during signer rotation;
         // it is not device attestation and never replaces request proof.
-        request.setValue(AppSecurityConfiguration.signingKeyId, forHTTPHeaderField: "X-Astra-Client-Signing-Key")
+        request.setValue(AppSecurityConfiguration.signingKeyId, forHTTPHeaderField: "X-NovaX-Client-Signing-Key")
         request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys, .withoutEscapingSlashes])
         let nonce: String
         if signed {
@@ -279,7 +279,7 @@ final class ProtectedDownloadService: ObservableObject {
                 identity: signingIdentity)
         } else {
             nonce = try RequestProofService.shared.generateNonce()
-            request.setValue(nonce, forHTTPHeaderField: "X-Astra-Nonce")
+            request.setValue(nonce, forHTTPHeaderField: "X-NovaX-Nonce")
         }
         let requestStartedAt = ProtectedResponseTime.continuousTime
         let (data, response) = try await SecureAPIClient.shared.data(for: request)
@@ -703,6 +703,7 @@ final class ProtectedDownloadService: ObservableObject {
     /// Best-effort telemetry is a device-authenticated signal, never a license
     /// credential or a client-side decision to ban the user.
     func reportSecuritySignal(auth: AuthManager, signal: String) async {
+        guard !AppSecurityConfiguration.authAndDataProtectionOnly else { return }
         guard auth.authState == .verified,
               signal.range(of: #"^[a-z0-9_]{1,64}$"#, options: .regularExpression) != nil else { return }
         let requestedContext = ProtectedAuthContext(auth)

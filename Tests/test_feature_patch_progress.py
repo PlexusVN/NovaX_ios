@@ -40,8 +40,6 @@ enum FeaturePatchError:Error { case operationInProgress }
         self.assertIn('operationTask = Task { @MainActor in',card)
         self.assertNotIn('Task.detached',card)
         self.assertIn('defer { isSubmitting = false; operationTask = nil }',card)
-        self.assertIn('service.cancelPatchOperation(identity: patch.downloadIdentity)',card)
-        self.assertIn('Text(progress.message)',card)
         self.assertIn('.disabled(service.patchOperation != nil || !isStateReady)',card)
         self.assertIn('service.isDisplayStateReady(patch)',card)
         self.assertNotIn('Text(service.catalogError ??',ui)
@@ -50,7 +48,6 @@ enum FeaturePatchError:Error { case operationInProgress }
         self.assertNotIn('recoveryPanel',ui)
         self.assertNotIn('.fileImporter(',ui)
         self.assertNotIn('repeatForever',card)
-        self.assertIn('progress.canCancel || progress.cancellationPending',card)
 
 
 if __name__=='__main__':

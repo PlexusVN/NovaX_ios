@@ -54,9 +54,20 @@ enum ContainerIdentityEvidenceResolver {
         if let xattr {
             var bytes = xattr
             if bytes.last == 0 { bytes.removeLast() }
-            if !bytes.isEmpty, bytes.count <= 255, !bytes.contains(0),
+            if !bytes.isEmpty, bytes.count <= 4096, !bytes.contains(0),
                let value = String(data: bytes, encoding: .utf8) {
-                attributeID = canonical(value, source: "xattr")
+                if bytes.count <= 255, let direct = canonical(value, source: "xattr") {
+                    attributeID = direct
+                } else {
+                    // iOS 27.2+ com.apple.containermanager.identity uses "identifier: <bundleID>" lines.
+                    for rawLine in value.split(whereSeparator: \.isNewline) {
+                        let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard line.hasPrefix("identifier:") else { continue }
+                        let ident = line.dropFirst("identifier:".count).trimmingCharacters(in: .whitespaces)
+                        attributeID = canonical(ident, source: "xattr_identity")
+                        break
+                    }
+                }
             } else { diagnostics.append("xattr=invalid_encoding_or_length") }
         } else { diagnostics.append("xattr=unavailable") }
         var metadataID: String?
@@ -115,14 +126,14 @@ enum ContainerStore {
             return nil
         }
 
-        // All worse_query lookup/grant/read work belongs to the worker preparation
-        // gate. Rendering a view must not perform a native path lookup.
-        if ExploitSupportPolicy.currentRequiresWorseQueryPreparation {
+        // All worse_query / hotd0g lookup/grant/read work belongs to the worker
+        // preparation gate. Rendering a view must not perform a native path lookup.
+        if ExploitSupportPolicy.currentRequiresDirectPreparation {
             return IOS27ContainerSession.path(for: bundleID)
         }
         guard ExploitSupportPolicy.currentAccessProvider == .legacy3105 else { return nil }
 
-        let cacheKey = "astra.resolved_container.\(bundleID)"
+        let cacheKey = "novax.resolved_container.\(bundleID)"
 
         // MHA-C2 retains a lease in this process. A persisted UUID is only a
         // path hint: metadata can remain visible after the old process lease
@@ -191,7 +202,7 @@ enum ContainerStore {
     /// query or filesystem setup into the same "app unavailable" message.
     static func resolveAppContainerForPatch(bundleID: String) throws -> String {
         _ = try PatchPathValidator.canonicalBundleIdentifier(bundleID)
-        if ExploitSupportPolicy.currentRequiresWorseQueryPreparation {
+        if ExploitSupportPolicy.currentRequiresDirectPreparation {
             guard let path = IOS27ContainerSession.path(for: bundleID) else {
                 throw WorseQueryError.preparationRequired
             }
@@ -219,12 +230,17 @@ enum ContainerStore {
         defer { discoveryLock.unlock() }
         return try ContainerScanProgress.shared.track(bundleID: targets.sorted().joined(separator: ", "),
             successMessage: "Đã xác minh thư mục ứng dụng có thể đọc. Quyền ghi được kiểm tra khi thực hiện thao tác.") { sessionID in
-            guard WorseQueryHelper.isOSSupported else { throw WorseQueryError.unsupportedOS(AppInfo.osBuild) }
-            ContainerScanProgress.shared.checkpoint(sessionID, message: "Kiểm tra App Group của bản ký hiện tại…")
-            WorseQueryHelper.invalidateActiveAppGroup()
-            ContainerScanProgress.shared.checkpoint(sessionID, message: WorseQueryHelper.preparationContext)
-            guard WorseQueryHelper.isAppGroupConfigured else { throw WorseQueryError.appGroupUnavailable }
-            ContainerScanProgress.shared.checkpoint(sessionID, message: try WorseQueryHelper.preparationDiagnostics())
+            let useHotdog = ExploitSupportPolicy.currentEffectiveAccessProvider == .hotdog
+            if useHotdog {
+                ContainerScanProgress.shared.checkpoint(sessionID, message: "Sử dụng hotd0g (không cần App Group)…")
+            } else {
+                guard WorseQueryHelper.isOSSupported else { throw WorseQueryError.unsupportedOS(AppInfo.osBuild) }
+                ContainerScanProgress.shared.checkpoint(sessionID, message: "Kiểm tra App Group của bản ký hiện tại…")
+                WorseQueryHelper.invalidateActiveAppGroup()
+                ContainerScanProgress.shared.checkpoint(sessionID, message: WorseQueryHelper.preparationContext)
+                guard WorseQueryHelper.isAppGroupConfigured else { throw WorseQueryError.appGroupUnavailable }
+                ContainerScanProgress.shared.checkpoint(sessionID, message: try WorseQueryHelper.preparationDiagnostics())
+            }
             var found: [String: String] = [:]
             var conflictingTargets = Set<String>()
             var seen = Set<String>()
@@ -238,15 +254,15 @@ enum ContainerStore {
                 guard isApplicationContainerPath(clean),
                       inspectedEvidence.insert(clean + "\0" + (boundBundleID ?? "")).inserted else { return }
                 if seen.insert(clean).inserted { candidates += 1 }
-                ContainerScanProgress.shared.checkpoint(sessionID, message: "worse_query: yêu cầu handle cho \(clean)", candidates: candidates, grants: grants)
+                ContainerScanProgress.shared.checkpoint(sessionID, message: "\(useHotdog ? "hotd0g" : "worse_query"): yêu cầu handle cho \(clean)", candidates: candidates, grants: grants)
                 let handle: Int64
-                do { handle = try WorseQueryHelper.acquireAccess(for: clean) }
+                do { handle = useHotdog ? try HotdogHelper.acquireAccess(for: clean) : try WorseQueryHelper.acquireAccess(for: clean) }
                 catch {
                     lastGrantError = error
-                    ContainerScanProgress.shared.checkpoint(sessionID, message: WorseQueryHelper.nativeDiagnostics)
+                    if !useHotdog { ContainerScanProgress.shared.checkpoint(sessionID, message: WorseQueryHelper.nativeDiagnostics) }
                     throw error
                 }
-                defer { WorseQueryHelper.releaseAccess(handle: handle) }
+                defer { if useHotdog { HotdogHelper.releaseAccess(handle: handle) } else { WorseQueryHelper.releaseAccess(handle: handle) } }
                 grants += 1
                 let evidence = readWorseQueryIdentity(clean)
                 if evidence.readable { readable += 1 }
@@ -283,7 +299,7 @@ enum ContainerStore {
                     found.removeValue(forKey: other)
                     conflictingTargets.formUnion([other, identifier])
                     for target in [other, identifier] {
-                        UserDefaults.standard.removeObject(forKey: "astra.resolved_container.\(target)")
+                        UserDefaults.standard.removeObject(forKey: "novax.resolved_container.\(target)")
                     }
                     ContainerScanProgress.shared.checkpoint(sessionID,
                         message: "IDENTITY conflict: một UUID được gán cho nhiều Bundle ID; không chọn thư mục để ghi.")
@@ -292,27 +308,27 @@ enum ContainerStore {
                 if let previous = found[identifier], previous != clean {
                     found.removeValue(forKey: identifier)
                     conflictingTargets.insert(identifier)
-                    UserDefaults.standard.removeObject(forKey: "astra.resolved_container.\(identifier)")
+                    UserDefaults.standard.removeObject(forKey: "novax.resolved_container.\(identifier)")
                     ContainerScanProgress.shared.checkpoint(sessionID,
                         message: "IDENTITY conflict: nhiều UUID cùng định danh \(identifier); không chọn thư mục để ghi.", matched: found.count)
                     return
                 }
                 found[identifier] = clean
-                UserDefaults.standard.set(clean, forKey: "astra.resolved_container.\(identifier)")
+                UserDefaults.standard.set(clean, forKey: "novax.resolved_container.\(identifier)")
                 ContainerScanProgress.shared.checkpoint(sessionID, message: "Đã đọc và xác minh \(identifier).", matched: found.count)
             }
 
             // A remembered UUID is only a candidate: re-read its identity with a
             // fresh grant. A stale UUID cannot remain published after a failed check.
             for bundleID in targets.sorted() {
-                if let cached = UserDefaults.standard.string(forKey: "astra.resolved_container.\(bundleID)") {
+                if let cached = UserDefaults.standard.string(forKey: "novax.resolved_container.\(bundleID)") {
                     do { try inspect(cached) }
                     catch is CancellationError { throw CancellationError() }
                     catch {
                         if (error as? WorseQueryError)?.blocksContainerPreparation == true { throw error }
                         ContainerScanProgress.shared.checkpoint(sessionID, message: "Cache không dùng được: \(error.localizedDescription)")
                     }
-                    if found[bundleID] == nil { UserDefaults.standard.removeObject(forKey: "astra.resolved_container.\(bundleID)") }
+                    if found[bundleID] == nil { UserDefaults.standard.removeObject(forKey: "novax.resolved_container.\(bundleID)") }
                 }
             }
             ContainerScanProgress.shared.report(sessionID, scanned: 0, total: 0, candidates: candidates, grants: grants,
@@ -353,6 +369,21 @@ enum ContainerStore {
                 readable: readable, identified: identified, matched: found.count,
                 message: "Tra theo Bundle ID: \(found.count)/\(targets.count) ứng dụng đã được cấp quyền và đọc.")
             if found.count == targets.count || (!forceScan && !found.isEmpty) { return found }
+
+            if useHotdog {
+                ContainerScanProgress.shared.checkpoint(sessionID, message: "hotd0g: liệt kê trực tiếp Containers/Data/Application…")
+                if let children = HotdogHelper.listDirectory(at: "/private/var/mobile/Containers/Data/Application") {
+                    for child in children {
+                        try ContainerScanProgress.shared.checkCancellation(sessionID)
+                        do { try inspect(child, source: "hotdog_list") }
+                        catch is CancellationError { throw CancellationError() }
+                        catch { lastGrantError = error }
+                        if found.count == targets.count { break }
+                    }
+                }
+                if found.isEmpty { throw lastGrantError ?? HotdogError.tokenDenied(HotdogHelper.statusText) }
+                return found
+            }
 
             let group = WorseQueryHelper.resolveActiveAppGroup() ?? ""
             let resumeKey = AppInfo.osBuild + "|" + group + "|" + targets.sorted().joined(separator: ",")
@@ -422,16 +453,19 @@ enum ContainerStore {
             diagnostics.append("directory_read=failed domain=\(failure.domain) code=\(failure.code)")
         }
         var xattr: Data?
-        let size = getxattr(path, "com.apple.containermanager.identifier", nil, 0, 0, 0)
-        if size > 0 && size <= 4096 {
-            var bytes = [UInt8](repeating: 0, count: size)
-            let count = getxattr(path, "com.apple.containermanager.identifier", &bytes, bytes.count, 0, 0)
-            if count > 0 && count <= bytes.count {
-                xattr = Data(bytes.prefix(count))
-                diagnostics.append("xattr_bytes=\(count)")
-            } else { diagnostics.append("xattr_read=failed errno=\(errno)") }
-        } else if size < 0 { diagnostics.append("xattr_size=failed errno=\(errno)") }
-        else { diagnostics.append("xattr_size=invalid bytes=\(size)") }
+        let xattrNames = ["com.apple.containermanager.identifier", "com.apple.containermanager.identity"]
+        for attrName in xattrNames where xattr == nil {
+            let size = getxattr(path, attrName, nil, 0, 0, 0)
+            if size > 0 && size <= 4096 {
+                var bytes = [UInt8](repeating: 0, count: size)
+                let count = getxattr(path, attrName, &bytes, bytes.count, 0, 0)
+                if count > 0 && count <= bytes.count {
+                    xattr = Data(bytes.prefix(count))
+                    diagnostics.append("xattr_bytes=\(count)")
+                } else { diagnostics.append("xattr_read=failed errno=\(errno)") }
+            }
+        }
+        if xattr == nil { diagnostics.append("xattr_size=unavailable errno=\(errno)") }
         var metadata: Data?
         do {
             let bytes = try Data(contentsOf: URL(fileURLWithPath: metadataPath(for: path)))
@@ -453,7 +487,7 @@ enum ContainerStore {
     }
 
     static func resolveAppContainerPathByMetadataScan(bundleID: String) -> String? {
-        if ExploitSupportPolicy.currentRequiresWorseQueryPreparation {
+        if ExploitSupportPolicy.currentRequiresDirectPreparation {
             return IOS27ContainerSession.path(for: bundleID)
         }
         guard ExploitSupportPolicy.currentAccessProvider == .legacy3105 else { return nil }
@@ -917,6 +951,13 @@ enum ContainerStore {
 
     static func grantContainerAccess(_ containerPath: String) -> Int64 {
         let clean = containerPath.hasSuffix("/") ? String(containerPath.dropLast()) : containerPath
+        if ExploitSupportPolicy.currentEffectiveAccessProvider == .hotdog && HotdogHelper.isScopeSupported(for: clean) {
+            do {
+                return try HotdogHelper.acquireAccess(for: clean)
+            } catch {
+                log("hotd0g: container grant failed: \(error.localizedDescription)")
+            }
+        }
         if WorseQueryHelper.isAvailable && WorseQueryHelper.isScopeSupported(for: clean) {
             do {
                 return try WorseQueryHelper.acquireAccess(for: clean)

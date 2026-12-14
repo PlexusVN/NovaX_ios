@@ -25,7 +25,7 @@ enum BinaryIntegrity {
 #if DEBUG || targetEnvironment(simulator)
         return BinaryIntegrityResult(status: .notConfigured)
 #else
-        let expected = String(cString: AstraExpectedTextHash()).lowercased()
+        let expected = String(cString: NovaXExpectedTextHash()).lowercased()
         guard expected.count == 64,
               expected.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil,
               expected != String(repeating: "0", count: 64) else {
@@ -42,7 +42,7 @@ enum BinaryIntegrity {
     }
 
     private static func machOTextSection(in data: Data) -> Data? {
-        // Astra's device executable is a thin arm64 Mach-O. The unsigned IPA is
+        // NovaX's device executable is a thin arm64 Mach-O. The unsigned IPA is
         // built for iphoneos only; ESign/KSign change the code-signature blob,
         // not this section.
         guard data.count >= 32, u32(data, 0) == 0xfeedfacf,

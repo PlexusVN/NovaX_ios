@@ -1,4 +1,4 @@
-"""Verify worse_query and pathleak integration wiring in Astra (NovaX)."""
+"""Verify worse_query and pathleak integration wiring in NovaX (NovaX)."""
 from pathlib import Path
 import plistlib
 import unittest
@@ -87,7 +87,7 @@ class WorseQueryWiringTests(unittest.TestCase):
         store_swift = ROOT / 'ThreeOneOSFive' / 'helpers' / 'ContainerStore.swift'
         content = store_swift.read_text(encoding='utf-8')
         self.assertIn('containerPathForBundleID', content)
-        self.assertIn('astra.resolved_container.', content)
+        self.assertIn('novax.resolved_container.', content)
         self.assertIn('pathleak(appDataRoot', content)
         self.assertIn('grantContainerAccess(lsPath)', content)
 

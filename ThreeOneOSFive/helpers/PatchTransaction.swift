@@ -75,7 +75,7 @@ final class PatchAuthorizationLease: @unchecked Sendable {
     private var observer: NSObjectProtocol?
     init() {
         observer = NotificationCenter.default.addObserver(
-            forName: Notification.Name("AstraAuthenticationInvalidated"), object: nil, queue: nil
+            forName: Notification.Name("NovaXAuthenticationInvalidated"), object: nil, queue: nil
         ) { [weak self] _ in
             guard let self else { return }
             self.lock.lock(); self.revoked = true; self.lock.unlock()
@@ -101,10 +101,10 @@ enum PatchEngineStateError: LocalizedError {
         switch self {
         case .originalBackupUnavailable: return "File hiện tại đã trùng dữ liệu chức năng nhưng không còn bản sao lưu trước đó. Hãy nhập bản sao lưu đã xuất hoặc khôi phục dữ liệu gốc đúng phiên bản game trước khi bật lại."
         case .recoveryRequired: return "Giao dịch trước chưa được khôi phục. Giữ nguyên bản sao lưu và xử lý trạng thái cũ trước khi ghi tiếp."
-        case .legacyAmbiguous: return "Có cả lịch sử AirLift và bản sao lưu trực tiếp cũ, chưa xác định được bản sao lưu được tạo trước hay sau AirLift. Astra giữ nguyên dữ liệu để tránh khôi phục nhầm file đã sửa."
-        case .legacyTargetsUnknown: return "Lịch sử AirLift cũ thiếu thông tin ứng dụng/đường dẫn; cần xác minh hoặc khôi phục bản gốc chính thức trước khi ghi tiếp. Astra giữ nguyên lịch sử và bản sao lưu."
+        case .legacyAmbiguous: return "Có cả lịch sử AirLift và bản sao lưu trực tiếp cũ, chưa xác định được bản sao lưu được tạo trước hay sau AirLift. NovaX giữ nguyên dữ liệu để tránh khôi phục nhầm file đã sửa."
+        case .legacyTargetsUnknown: return "Lịch sử AirLift cũ thiếu thông tin ứng dụng/đường dẫn; cần xác minh hoặc khôi phục bản gốc chính thức trước khi ghi tiếp. NovaX giữ nguyên lịch sử và bản sao lưu."
         case .invalidRecord: return "Thông tin giao dịch không còn hợp lệ. Bản sao lưu và lịch sử được giữ nguyên để kiểm tra."
-        case .airLiftNoBackup: return "Lần ghi này dùng AirLift và không có bản sao lưu file trước khi ghi. Cần bản gốc chính thức đúng phiên bản; Astra chưa thể xác nhận đã khôi phục."
+        case .airLiftNoBackup: return "Lần ghi này dùng AirLift và không có bản sao lưu file trước khi ghi. Cần bản gốc chính thức đúng phiên bản; NovaX chưa thể xác nhận đã khôi phục."
         case .unsupportedAirLiftDirectory: return "Gói yêu cầu tạo thư mục rỗng mà AirLift chưa hỗ trợ. Chưa có dữ liệu nào được ghi."
         case .operationNotHeld: return "Thao tác ghi chưa giữ phiên giao dịch độc quyền."
         case .restoreProviderUnavailable: return "Bản sao lưu trực tiếp được giữ nguyên, nhưng cơ chế truy cập của phiên bản iOS này chưa hỗ trợ khôi phục giao dịch đó."
@@ -676,7 +676,7 @@ enum PatchTransaction {
             }
         }
 
-        // After an uninstall, the game's patched bytes can survive while Astra's
+        // After an uninstall, the game's patched bytes can survive while NovaX's
         // originals do not. Never adopt known replacement bytes as a new clean
         // baseline: OFF would otherwise restore the patch itself.
         if !resolvedRules.isEmpty, try resolvedRules.allSatisfy({ resolved in
@@ -1745,7 +1745,7 @@ enum DevicePatchService {
         PatchTransaction.appliedTargetKeys(backupRoot: try PatchProjectLibrary.backupRootURL(), excludingProjectID: nil)
     }
     static func prepareContainers(bundleIDs: [String]) async throws -> [String: URL] {
-        if ExploitSupportPolicy.currentAccessProvider == .worseQuery {
+        if ExploitSupportPolicy.currentRequiresDirectPreparation {
             try await IOS27ContainerPreparation.shared.prepareAdditionalTargets(bundleIDs: bundleIDs)
         }
         let work = Task.detached(priority: .userInitiated) {
@@ -1789,7 +1789,7 @@ enum DevicePatchService {
             try PatchTransaction.apply(
                 project: project,
                 backupRoot: try PatchProjectLibrary.backupRootURL(),
-                engine: WorseQueryHelper.isAvailable ? .worseQuery : .legacy3105,
+                engine: ExploitSupportPolicy.currentAccessProvider == .legacy3105 ? .legacy3105 : .worseQuery,
                 containerResolver: { bundleID in
                     guard let root = roots[bundleID] else {
                         throw PatchPackageError.targetAppUnavailable(bundleID)
@@ -1884,7 +1884,9 @@ enum DevicePatchService {
             guard ContainerStore.isApplicationContainerPath(path) else {
                 throw PatchPackageError.targetAppUnavailable(bundleID)
             }
-            if WorseQueryHelper.isAvailable {
+            if ExploitSupportPolicy.currentEffectiveAccessProvider == .hotdog {
+                handles.append(try HotdogHelper.acquireAccess(for: path))
+            } else if WorseQueryHelper.isAvailable {
                 // Throw the actual daemon/token error and hold the grant through
                 // backup, writes, verification, rollback and restore.
                 handles.append(try WorseQueryHelper.acquireAccess(for: path))

@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class SessionRecoveryChecks(unittest.TestCase):
     def test_actual_session_orchestration(self):
         native = shutil.which('swiftc')
-        distro = os.environ.get('ASTRA_SWIFT_WSL_DISTRIBUTION')
+        distro = os.environ.get('NOVAX_SWIFT_WSL_DISTRIBUTION')
         if native:
             compiler, translate = [native], str
             execute = lambda binary: [str(binary)]
@@ -33,7 +33,7 @@ class SessionRecoveryChecks(unittest.TestCase):
                 return '/mnt/' + value[0].lower() + value[2:]
             execute = lambda binary: ['wsl', '-d', distro, '--', translate(binary)]
         else:
-            self.skipTest('requires Swift; ASTRA_SWIFT_WSL_DISTRIBUTION enables Windows checks')
+            self.skipTest('requires Swift; NOVAX_SWIFT_WSL_DISTRIBUTION enables Windows checks')
         pds = (ROOT / 'ThreeOneOSFive/helpers/ProtectedDownloadService.swift').read_text(encoding='utf-8')
         identity = (ROOT / 'ThreeOneOSFive/helpers/DeviceIdentityService.swift').read_text(encoding='utf-8')
         declarations = (pds[pds.index('enum ProtectedDownloadError:'):pds.index('@MainActor')]

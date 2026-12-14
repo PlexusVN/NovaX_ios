@@ -16,7 +16,7 @@
       "expectedTargetRejected": false,
       "plaintextSHA256": "d7d180d6cf85b05151b464ab0210d66caba76069a95fa27f76afdae8bab3012b",
       "signedManifest": {
-        "protocol": "astra-artifact-v1",
+        "protocol": "novax-artifact-v1",
         "type": "manifest",
         "algorithm": "RS256",
         "keyId": "public-catalog-test-rsa",
@@ -40,7 +40,7 @@
         "signature": "s6ww0Lxi0Ms50H0NqxIdfyAAIHsnTHQCtaa1SiF8Vi9DILhTEOR5rGYswjx/CZ+vggG16UOeZXk3QghuukX931crs/MWEx1M0UwuBmX97/CS/h0LsSRCmApieOkbG+fmDZj3qVFi3wSyDqiTbCKR3jzObKe/OTblMntufUzjn3ruwDEXdyNIdoyJNFy9XpBF918vXwCIFD+YB/PZYtq3rfmR9YJ/B87YVVrs+rs7aZmZP5uWOsQdfLNVWKG83pV0f1f0NhiJrDNbhyW7SNo+FOVPuzWz5yV5KGvl+oFK6HhEawOCo/0QycgnEywibfQQsEByZSNIOAg7FzLwyg1PNA=="
       },
       "signedGrant": {
-        "protocol": "astra-artifact-v1",
+        "protocol": "novax-artifact-v1",
         "type": "grant",
         "algorithm": "RS256",
         "keyId": "public-catalog-test-rsa",
@@ -74,7 +74,7 @@
       "expectedTargetRejected": false,
       "plaintextSHA256": "5e641e439ea3edfae1225ed108c5d455c0135d268362dbb571e6d8841186b863",
       "signedManifest": {
-        "protocol": "astra-artifact-v1",
+        "protocol": "novax-artifact-v1",
         "type": "manifest",
         "algorithm": "RS256",
         "keyId": "public-catalog-test-rsa",
@@ -98,7 +98,7 @@
         "signature": "hEm+/81yu8zbquHFGqWcgVZhy3j10AGBNxcxwOOF4pdcxKDNjBAb2mn8VJUxWHSym200Pvmi2K+bz7VL6sSFaVukKtsca7rbRNgNgqZyesV/Epay/lS3wbiPXbNX0rapyH4tUmUL1XJsRxTLJJHAVJ1EQk1oSnuaRn8AciCymBeXYAFWGHi5YuqEnnftvcdreZfBup6ZGA3pY9kuHgOlz3OJOL6GOfCuI0iVMincmA0IRae3g0MseLW9jPyCeW+Uv41rsAD/XWQc47QRCaR6UI1OageItw/2GqEDpJnyjxiq/8t6qwcc/ybfoAjZGuRt0wDiUGrFV4+16UurWXQUCA=="
       },
       "signedGrant": {
-        "protocol": "astra-artifact-v1",
+        "protocol": "novax-artifact-v1",
         "type": "grant",
         "algorithm": "RS256",
         "keyId": "public-catalog-test-rsa",
@@ -132,7 +132,7 @@
       "expectedTargetRejected": false,
       "plaintextSHA256": "b9d3f9f08d0b04c8992bae2fe83d873f28037fdb6f92c58e18a532a2e7def41a",
       "signedManifest": {
-        "protocol": "astra-artifact-v1",
+        "protocol": "novax-artifact-v1",
         "type": "manifest",
         "algorithm": "RS256",
         "keyId": "public-catalog-test-rsa",
@@ -156,7 +156,7 @@
         "signature": "1ItLSHXOTJrIdqkPhx+iBpaiP/n1+5UfSBptRMSlrOjgZvthYQNYBQj3oE0fHXXUsMrcCaeW+ICoa3xsCIlkAmOyW9GfzYtDFXhE81h6aJ61x921G17zahefiIfRya3pDzq3RV187qJy+cFZV2morvimbJrjl2EhyPvbktDW9G197jmSUr5M4UFhiYyTQq9gTurDVzssBBhE8pAaNITxZq5WOShweqiBc93xBy2nD6h0lkEJC9ilGb5sYO8nBbJ/hSrryV4O2JR4i6em3j+bZzmeO11ZGjERdIgIAX8mC0SVo2xOrQAGyrt8c/M9mYQW/jky/6j6jvAv8dJZ8J3qCw=="
       },
       "signedGrant": {
-        "protocol": "astra-artifact-v1",
+        "protocol": "novax-artifact-v1",
         "type": "grant",
         "algorithm": "RS256",
         "keyId": "public-catalog-test-rsa",
@@ -192,7 +192,7 @@
       "expectedTargetRejected": true,
       "plaintextSHA256": "b15775f2ee43c887753a533558cb8cb5b1e81989581fff5244897b5bbc9777b0",
       "signedManifest": {
-        "protocol": "astra-artifact-v1",
+        "protocol": "novax-artifact-v1",
         "type": "manifest",
         "algorithm": "RS256",
         "keyId": "public-catalog-test-rsa",
@@ -216,7 +216,7 @@
         "signature": "d0QlSMeEqzi0MzBPcnCGz9xthisk4fXy9NQrbVWYpeEwrr79AiTu+w6CG/vMouXHpwYIX7S1od2InuIDJ+OnQSOwdyrmdRdYbFxgSJSibsBEa/qJyGONsB0Nxhkaq+9IH7a0C/PWdQ7TVYAkYwMM07YdBenZ5nx97Vn0dWibeYtTVHr93tIMqFyRHVCbgV2d/+ZdRnULN7ov/JzZAl/D6O69aTDCNAC9lJLK6qjIkDDDNEal4FTEYPMnNeIx1C3/1SkWj/TqVzPlkZb+QMwZehHmsve/GTIbpfS5wAQ629z+VJT2600l7rsSfeYuI3uUwh7I1bKgHOLVC5jhIeUVeg=="
       },
       "signedGrant": {
-        "protocol": "astra-artifact-v1",
+        "protocol": "novax-artifact-v1",
         "type": "grant",
         "algorithm": "RS256",
         "keyId": "public-catalog-test-rsa",
@@ -250,7 +250,7 @@
       "expectedTargetRejected": true,
       "plaintextSHA256": "9e9ba166ada580bf0e1ece16b5bce3dc0cadaf89582ae256a0648d74a769efbf",
       "signedManifest": {
-        "protocol": "astra-artifact-v1",
+        "protocol": "novax-artifact-v1",
         "type": "manifest",
         "algorithm": "RS256",
         "keyId": "public-catalog-test-rsa",
@@ -274,7 +274,7 @@
         "signature": "soSMJPYD6rC+sPP/Gzt9L6ahgwUm+6xmvqqbgD6NrngDq6wnQjxBLQrRuISwH4dr8BJzBZJGeWEEYoTUGWPGhXdD/gnyOqsQYgeQ8qqKq0U5DW5Y8g+oBE+GiKJWey4DIGwcPClxM95zJ4bPJf3LlF/omnlqIPehRBqFS4OLY22/L0UA8Pn6dgSt9nFo8cA9KeJR6ycSimSUrGwlVPjj3h5L1trOw0zldLKPZ7EGhBhzoyDK5a8a81HIJ0y9hTuQFZV4pxjJYeLYuhRZkz41mWmYwUhHOGHzgJBsNrr3T6q0OytQ9tTlG8KqA0G26Gd771fvFq6ZarPWB6bl6kpt+A=="
       },
       "signedGrant": {
-        "protocol": "astra-artifact-v1",
+        "protocol": "novax-artifact-v1",
         "type": "grant",
         "algorithm": "RS256",
         "keyId": "public-catalog-test-rsa",
@@ -306,7 +306,7 @@
     {
       "name": "custom native mod",
       "document": {
-        "protocol": "astra-artifact-v1",
+        "protocol": "novax-artifact-v1",
         "type": "manifest",
         "algorithm": "RS256",
         "keyId": "public-catalog-test-rsa",
@@ -333,7 +333,7 @@
     {
       "name": "custom native original",
       "document": {
-        "protocol": "astra-artifact-v1",
+        "protocol": "novax-artifact-v1",
         "type": "manifest",
         "algorithm": "RS256",
         "keyId": "public-catalog-test-rsa",
@@ -360,7 +360,7 @@
     {
       "name": "malformed target",
       "document": {
-        "protocol": "astra-artifact-v1",
+        "protocol": "novax-artifact-v1",
         "type": "manifest",
         "algorithm": "RS256",
         "keyId": "public-catalog-test-rsa",
@@ -387,7 +387,7 @@
     {
       "name": "unprefixed target",
       "document": {
-        "protocol": "astra-artifact-v1",
+        "protocol": "novax-artifact-v1",
         "type": "manifest",
         "algorithm": "RS256",
         "keyId": "public-catalog-test-rsa",

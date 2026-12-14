@@ -94,7 +94,7 @@ function signedEntry(sourceId,bundleID,variant=targets.variantForBundleID(bundle
     signedManifest:created.signedManifest,signedGrant,ciphertextBase64:created.ciphertext.toString('base64')};
 }
 function signedDocument(body) {
-  const unsigned={protocol:'astra-artifact-v1',type:'manifest',algorithm:'RS256',keyId:signer.keyId,body};
+  const unsigned={protocol:'novax-artifact-v1',type:'manifest',algorithm:'RS256',keyId:signer.keyId,body};
   return {...unsigned,signature:signer.sign(artifacts.canonicalBytes(unsigned)).toString('base64')};
 }
 fs.mkdirSync(folder,{recursive:true});

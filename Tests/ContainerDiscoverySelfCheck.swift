@@ -31,7 +31,7 @@ final class FileManager {
 }
 
 enum UserDefaults {
-    static let suite = "astra-ios27-fixture-" + UUID().uuidString
+    static let suite = "novax-ios27-fixture-" + UUID().uuidString
     static let standard = Foundation.UserDefaults(suiteName: suite)!
 }
 enum DiscoveryFixture {
@@ -226,7 +226,7 @@ final class RestartFlag: @unchecked Sendable {
         precondition(DiscoveryFixture.calls == 2, "cache bypassed real token/identifier verification")
 
         preparation.reset(); DiscoveryFixture.reset(clearCache: false)
-        UserDefaults.standard.removeObject(forKey: "astra.resolved_container.\(DiscoveryFixture.maxID)")
+        UserDefaults.standard.removeObject(forKey: "novax.resolved_container.\(DiscoveryFixture.maxID)")
         await preparation.prepareIfNeeded(); await drain()
         precondition(preparation.state == .ready && DiscoveryFixture.ranges.isEmpty && DiscoveryFixture.calls == 1,
                      "single installed game caused a full scan on every launch")
@@ -299,7 +299,7 @@ final class RestartFlag: @unchecked Sendable {
         do { _ = try ContainerStore.resolveAppContainerForPatch(bundleID: DiscoveryFixture.gameID); preconditionFailure("patch bypassed preparation") }
         catch WorseQueryError.preparationRequired {}
         precondition(DiscoveryFixture.legacyCalls == 0)
-        let history = FileManager.default.temporaryDirectory.appendingPathComponent("astra-gate-interrupted-\(UUID()).json")
+        let history = FileManager.default.temporaryDirectory.appendingPathComponent("novax-gate-interrupted-\(UUID()).json")
         defer { try? FileManager.default.removeItem(at: history) }
         let previous = ContainerScanSnapshot(id: UUID(), bundleID: DiscoveryFixture.gameID, phase: .scanning)
         try JSONEncoder().encode(previous).write(to: history)

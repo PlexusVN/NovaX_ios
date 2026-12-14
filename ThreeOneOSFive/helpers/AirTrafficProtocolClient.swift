@@ -28,14 +28,14 @@ enum AirLiftError: Error, LocalizedError {
             return "Đường hầm LocalDevVPN chưa kết nối."
         case .pairingRequired:
             if ExploitSupportPolicy.currentPairingMode == .onDeviceOrImportedFile {
-                return "Chưa ghép đôi thiết bị với Astra. Hãy vào Cài đặt (bánh răng) › AIRLIFT › bấm 'Pair trên máy' trước khi kích hoạt cheat."
+                return "Chưa ghép đôi thiết bị với NovaX. Hãy vào Cài đặt (bánh răng) › AIRLIFT › bấm 'Pair trên máy' trước khi kích hoạt cheat."
             }
             return "Chưa có pairing hợp lệ. Hãy tạo file pairing bằng máy tính, sau đó vào Cài đặt (bánh răng) › AIRLIFT › Nhập file pairing."
         case .pairingRevoked:
             if ExploitSupportPolicy.currentPairingMode == .onDeviceOrImportedFile {
-                return "Thiết bị iPhone đã hủy ghép đôi với Astra. Vui lòng vào Cài đặt › AIRLIFT › bấm 'Pair trên máy' để ghép đôi lại."
+                return "Thiết bị iPhone đã hủy ghép đôi với NovaX. Vui lòng vào Cài đặt › AIRLIFT › bấm 'Pair trên máy' để ghép đôi lại."
             }
-            return "File pairing đã hết hiệu lực. Hãy tạo lại file pairing bằng máy tính rồi nhập file mới vào Astra."
+            return "File pairing đã hết hiệu lực. Hãy tạo lại file pairing bằng máy tính rồi nhập file mới vào NovaX."
         case .invalidTargetPath:
             return "Đường dẫn đích không hợp lệ hoặc không phải đường dẫn tuyệt đối."
         case .socketConnectionFailed(let message):
@@ -47,7 +47,7 @@ enum AirLiftError: Error, LocalizedError {
         case .verificationFailed(let message):
             return "Không thể xác minh quyền ghi AirTraffic: \(message)"
         case .remoteReadUnsupported:
-            return "AirliftFFI hiện không cung cấp API đọc file tùy ý; Astra chỉ xác minh canary và kết quả phiên ghi."
+            return "AirliftFFI hiện không cung cấp API đọc file tùy ý; NovaX chỉ xác minh canary và kết quả phiên ghi."
         case .executionFailed(let message):
             return "AirLift thất bại: \(message)"
         }
@@ -108,7 +108,7 @@ final class AirTrafficProtocolClient: ObservableObject {
     private let primaryHost = "10.7.0.1"
     private var containerCache: [String: String] = [:]
     private let ffiExecutionQueue = DispatchQueue(
-        label: "click.zynox.astra.airlift.ffi",
+        label: "click.zynox.novax.airlift.ffi",
         qos: .userInitiated
     )
     private let ffiWorkState = FFIWorkState()
@@ -434,7 +434,7 @@ final class AirTrafficProtocolClient: ObservableObject {
 
         for attempt in 1...2 {
             do {
-                let result: FFIStringResult = try await runBlocking(name: "Astra.AirLift.ProbePairing", timeout: 20) {
+                let result: FFIStringResult = try await runBlocking(name: "NovaX.AirLift.ProbePairing", timeout: 20) {
                     var output: UnsafeMutablePointer<CChar>?
                     var error: UnsafeMutablePointer<CChar>?
                     let code = pairingPath.withCString { pairing in
@@ -492,7 +492,7 @@ final class AirTrafficProtocolClient: ObservableObject {
         }
         if err.contains("rejected pairing keys") || err.contains("tunnelfailurepairverify") ||
            err.contains("pairing revoked") || err.contains("invalidpairing") {
-            return "Thiết bị iPhone đã từ chối hoặc hủy ghép đôi với Astra trong Cài đặt. Vui lòng ghép đôi lại."
+            return "Thiết bị iPhone đã từ chối hoặc hủy ghép đôi với NovaX trong Cài đặt. Vui lòng ghép đôi lại."
         }
         if err.contains("quá thời gian") || err.contains("timed out") {
             return "Quá thời gian kết nối dịch vụ. Hãy kiểm tra LocalDevVPN đã bật rồi bấm kiểm tra lại."
@@ -517,7 +517,7 @@ final class AirTrafficProtocolClient: ObservableObject {
         try await verifyTransportAndPairing()
         let pairingPath = try activePairingPath()
 
-        let result: FFIStringResult = try await runBlocking(name: "Astra.AirLift.FindContainer", timeout: 135) {
+        let result: FFIStringResult = try await runBlocking(name: "NovaX.AirLift.FindContainer", timeout: 135) {
             var output: UnsafeMutablePointer<CChar>?
             var error: UnsafeMutablePointer<CChar>?
             let code = pairingPath.withCString { pairing in
@@ -607,7 +607,7 @@ final class AirTrafficProtocolClient: ObservableObject {
 
     private func verifyCanary(pairingPath: String, targetDirectory: String) async throws {
         verificationLevel = .none
-        let result: FFIStringResult = try await runBlocking(name: "Astra.AirLift.Canary", timeout: 195) {
+        let result: FFIStringResult = try await runBlocking(name: "NovaX.AirLift.Canary", timeout: 195) {
             var json: UnsafeMutablePointer<CChar>?
             var error: UnsafeMutablePointer<CChar>?
             let code = pairingPath.withCString { pairing in
@@ -652,7 +652,7 @@ final class AirTrafficProtocolClient: ObservableObject {
         try requireSelectedProvider()
         try Task.checkCancellation()
         try NetworkAccessGate.shared.validateGeneration(networkGeneration)
-        let result: FFIVoidResult = try await runBlocking(name: "Astra.AirLift.Write", timeout: 195) {
+        let result: FFIVoidResult = try await runBlocking(name: "NovaX.AirLift.Write", timeout: 195) {
             try IntegrityCommitBarrier.withCommit {
             var error: UnsafeMutablePointer<CChar>?
             let code = pairingPath.withCString { pairing in

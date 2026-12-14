@@ -69,10 +69,10 @@ class ReleaseSigningTests(unittest.TestCase):
                               offset, len(text), offset, 2, 0, 0, 0, 0, 0, 0)
         info = {'CFBundleIdentifier': 'com.apple.mobile.MobileHouseArrest',
                 'CFBundleShortVersionString': '1.2.7', 'CFBundleVersion': '14',
-                'CFBundleExecutable': 'Astra'}
+                'CFBundleExecutable': 'NovaX'}
         with zipfile.ZipFile(self.ipa, 'w') as output:
-            output.writestr('Payload/Astra.app/Info.plist', plistlib.dumps(info))
-            output.writestr('Payload/Astra.app/Astra', header + segment + section + text)
+            output.writestr('Payload/NovaX.app/Info.plist', plistlib.dumps(info))
+            output.writestr('Payload/NovaX.app/NovaX', header + segment + section + text)
 
     def seal(self, fingerprint=None):
         return subprocess.run([sys.executable, str(TOOLS / 'seal_release.py'),
@@ -91,7 +91,7 @@ class ReleaseSigningTests(unittest.TestCase):
         registry = json.loads(self.registry.read_text())
         self.assertEqual(len(registry['releases']), 2)
         with zipfile.ZipFile(self.ipa) as package:
-            seal = package.read('Payload/Astra.app/Astra.release')
+            seal = package.read('Payload/NovaX.app/NovaX.release')
         self.assertEqual(hashlib.sha256(seal).hexdigest(), json.loads(rebuilt.stdout)['sealDigest'])
         document = json.loads(seal)
         canonical = json.dumps(document['body'], sort_keys=True, separators=(',', ':')).encode()
@@ -101,7 +101,7 @@ class ReleaseSigningTests(unittest.TestCase):
             "const d=JSON.parse(x);process.exit(c.verify('RSA-SHA256',Buffer.from(d.message,'base64'),"
             "c.createPublicKey(fs.readFileSync(process.argv[1])),Buffer.from(d.signature,'base64'))?0:1)});",
             str(self.key)], input=json.dumps({'message': __import__('base64').b64encode(
-                b'ASTRA-RELEASE-V1\n' + canonical).decode(), 'signature': document['signature']}),
+                b'NOVAX-RELEASE-V1\n' + canonical).decode(), 'signature': document['signature']}),
             capture_output=True, text=True)
         self.assertEqual(verified.returncode, 0, verified.stderr)
 

@@ -2,7 +2,7 @@
 //  StorageEngineCoordinator.swift
 //  ThreeOneOSFive
 //
-//  Created by Astra AirLift Integration on 03/10/2026.
+//  Created by NovaX AirLift Integration on 03/10/2026.
 //  Coordinates dual-engine I/O: Direct/Kernel Exploit vs AirLift Loopback.
 //
 
@@ -37,7 +37,7 @@ final class StorageEngineCoordinator: ObservableObject {
     }
 
     var isAirLiftActive: Bool {
-        ExploitSupportPolicy.currentStorageMode == .airLift
+        ExploitSupportPolicy.currentEffectiveStorageMode == .airLift
     }
 
     private init() {
@@ -92,7 +92,8 @@ final class StorageEngineCoordinator: ObservableObject {
         try Task.checkCancellation()
         try NetworkAccessGate.shared.validateGeneration(networkGeneration)
 
-        // 1. Ưu tiên ghi trực tiếp qua WorseQuery trên thiết bị (Không cần pairing máy tính)
+        // 1. Ưu tiên ghi trực tiếp qua WorseQuery hoặc hotd0g trên thiết bị
+        let effectiveProvider = ExploitSupportPolicy.currentAccessProvider
         guard ExploitSupportPolicy.currentStorageMode != .unsupported else {
             throw WorseQueryError.unsupportedOS(AppInfo.osBuild)
         }
@@ -107,6 +108,20 @@ final class StorageEngineCoordinator: ObservableObject {
             }) {
                 try IntegrityCommitBarrier.withCommit {
                     try WorseQueryHelper.writeFile(data: data, to: destinationPath)
+                }
+            }
+            return
+        }
+        if effectiveProvider == .hotdog {
+            guard HotdogHelper.isScopeSupported(for: destinationPath) else { throw HotdogError.unsupportedPath(destinationPath) }
+            log("storage: routing write via on-device hotd0g provider for \(destinationPath)")
+            try await DirectPatchExecutor.run(validation: {
+                try authorization.check()
+                try validateAuthorization()
+                try NetworkAccessGate.shared.validateGeneration(networkGeneration)
+            }) {
+                try IntegrityCommitBarrier.withCommit {
+                    try HotdogHelper.writeFile(data: data, to: destinationPath)
                 }
             }
             return
@@ -148,7 +163,8 @@ final class StorageEngineCoordinator: ObservableObject {
 
     /// Reads a file from a path using the optimal engine.
     func readFile(atPath path: String) async throws -> Data {
-        // 1. Ưu tiên đọc trực tiếp qua WorseQuery trên thiết bị
+        // 1. Ưu tiên đọc trực tiếp qua WorseQuery hoặc hotd0g trên thiết bị
+        let effectiveProvider = ExploitSupportPolicy.currentAccessProvider
         guard ExploitSupportPolicy.currentStorageMode != .unsupported else {
             throw WorseQueryError.unsupportedOS(AppInfo.osBuild)
         }
@@ -157,6 +173,11 @@ final class StorageEngineCoordinator: ObservableObject {
             guard WorseQueryHelper.isAvailable else { throw WorseQueryError.appGroupUnavailable }
             log("storage: routing read via on-device WorseQuery provider for \(path)")
             return try await DirectPatchExecutor.run(validation: {}) { try WorseQueryHelper.readFile(at: path) }
+        }
+        if effectiveProvider == .hotdog {
+            guard HotdogHelper.isScopeSupported(for: path) else { throw HotdogError.unsupportedPath(path) }
+            log("storage: routing read via on-device hotd0g provider for \(path)")
+            return try await DirectPatchExecutor.run(validation: {}) { try HotdogHelper.readFile(at: path) }
         }
         if isAirLiftActive {
             guard isAirTrafficEngineLinked else {
@@ -200,11 +221,11 @@ final class StorageEngineCoordinator: ObservableObject {
         try validateAuthorization()
         try PatchPackageCodec.validate(project)
 
-        // 1. Nếu worse_query sẵn sàng trên máy, áp dụng patch trực tiếp không cần AirLift
+        // 1. Nếu worse_query hoặc hotd0g sẵn sàng trên máy, áp dụng patch trực tiếp không cần AirLift
         guard ExploitSupportPolicy.currentStorageMode != .unsupported else {
             throw WorseQueryError.unsupportedOS(AppInfo.osBuild)
         }
-        if ExploitSupportPolicy.currentStorageMode == .direct {
+        if ExploitSupportPolicy.currentEffectiveStorageMode == .direct {
             // Direct access must use the journalled transaction, just like the
             // catalog path. Never mark these writes as an AirLift application.
             let roots = try await DevicePatchService.prepareContainers(bundleIDs: project.allBundleIdentifiers)

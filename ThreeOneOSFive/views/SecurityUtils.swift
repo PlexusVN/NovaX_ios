@@ -4,6 +4,7 @@ import CryptoKit
 import Security
 import CommonCrypto
 import CFNetwork
+import Network
 
 // MARK: - Keychain helpers (default signing access group; no hard-coded Team ID)
 
@@ -113,7 +114,7 @@ enum NetworkSecurityError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .proxyConfigured:
-            return "Lỗi hệ thống: phát hiện HTTP/HTTPS proxy. Hãy tắt ProxyPin, proxy hoặc VPN bắt gói tin rồi thử lại. LocalDevVPN của AirLift vẫn được hỗ trợ."
+            return "Phát hiện proxy HTTP/HTTPS, SOCKS hoặc proxy tự động. Hãy tắt proxy bắt gói tin rồi thử lại. LocalDevVPN của AirLift vẫn được hỗ trợ."
         case .tlsInterceptionDetected:
             return "Không thể xác minh chứng chỉ máy chủ. Nếu đang dùng ProxyPin hoặc proxy HTTPS, hãy tắt proxy rồi kiểm tra lại."
         case .connectionUnverified:
@@ -122,7 +123,7 @@ enum NetworkSecurityError: LocalizedError {
     }
 }
 
-enum AstraServerTrust {
+enum NovaXServerTrust {
     static let protectedHost = "zynox.click"
 
     static let leafCertificatePins = AppSecurityConfiguration.tlsCertificatePins
@@ -132,7 +133,6 @@ enum AstraServerTrust {
         SecTrustSetPolicies(trust, SecPolicyCreateSSL(true, host as CFString))
         var trustError: CFError?
         guard SecTrustEvaluateWithError(trust, &trustError) else { return false }
-
         if let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate] {
             for certificate in chain {
                 let der = SecCertificateCopyData(certificate) as Data
@@ -165,12 +165,13 @@ final class CertPinningDelegate: NSObject, URLSessionTaskDelegate {
     private func handle(_ challenge: URLAuthenticationChallenge,
                         completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
         guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-              challenge.protectionSpace.host.caseInsensitiveCompare(AstraServerTrust.protectedHost) == .orderedSame,
+              challenge.protectionSpace.host.caseInsensitiveCompare(NovaXServerTrust.protectedHost) == .orderedSame,
               let trust = challenge.protectionSpace.serverTrust else {
             completionHandler(.cancelAuthenticationChallenge, nil)
             return
         }
-        guard AstraServerTrust.accepts(trust, host: challenge.protectionSpace.host) else {
+        guard NovaXServerTrust.accepts(trust, host: challenge.protectionSpace.host) else {
+            NotificationCenter.default.post(name: .novaxNetworkAccessInvalidated, object: nil)
             Task { @MainActor in NetworkAccessGate.shared.recordCertificateFailure() }
             completionHandler(.cancelAuthenticationChallenge, nil)
             return
@@ -217,12 +218,12 @@ private final class ProxyProbeDelegate: NSObject, URLSessionTaskDelegate {
     private func handle(_ challenge: URLAuthenticationChallenge,
                         completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
         guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-              challenge.protectionSpace.host.caseInsensitiveCompare(AstraServerTrust.protectedHost) == .orderedSame,
+              challenge.protectionSpace.host.caseInsensitiveCompare(NovaXServerTrust.protectedHost) == .orderedSame,
               let trust = challenge.protectionSpace.serverTrust else {
             completionHandler(.cancelAuthenticationChallenge, nil)
             return
         }
-        let accepted = AstraServerTrust.accepts(trust, host: challenge.protectionSpace.host)
+        let accepted = NovaXServerTrust.accepts(trust, host: challenge.protectionSpace.host)
         lock.lock()
         verifiedTrust = verifiedTrust || accepted
         rejectedTrust = rejectedTrust || !accepted
@@ -241,14 +242,38 @@ private final class ProxyProbeDelegate: NSObject, URLSessionTaskDelegate {
 
 final class NetworkSecurityGuard {
     static let shared = NetworkSecurityGuard()
+    private var pathMonitor: NWPathMonitor?
+    private let pathMonitorLock = NSLock()
 
     private init() {}
 
+    func observePathChanges(_ onChange: @escaping @Sendable () -> Void) {
+        pathMonitorLock.lock(); defer { pathMonitorLock.unlock() }
+        guard pathMonitor == nil else { return }
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { _ in onChange() }
+        pathMonitor = monitor
+        monitor.start(queue: DispatchQueue(label: "novax.network-path-monitor", qos: .userInitiated))
+    }
+
     func requireSafeConnection() async throws {
+        try Task.checkCancellation()
         switch await probeConnection() {
         case .allowed: return
         case .blocked(let message), .unavailable(let message):
             throw NetworkAccessError.denied(message)
+        }
+    }
+
+    /// Check before each credential-bearing operation, including requests which
+    /// reuse an already established TLS connection. A VPN interface alone is
+    /// not proxy evidence; only explicit system proxy configuration is denied.
+    static func requireNoSystemProxy() throws {
+        guard AppSecurityConfiguration.networkProtectionEnforced else { return }
+        if hasExplicitSystemProxy() {
+            NotificationCenter.default.post(name: .novaxNetworkAccessInvalidated, object: nil)
+            Task { @MainActor in NetworkAccessGate.shared.rejectProxyConfiguration() }
+            throw NetworkSecurityError.proxyConfigured
         }
     }
 
@@ -257,6 +282,7 @@ final class NetworkSecurityGuard {
     /// server-trust challenge was verified, the result remains unavailable.
     /// The probe never calls SecureAPIClient and never carries API credentials.
     func probeConnection() async -> NetworkProbeResult {
+        if !AppSecurityConfiguration.networkProtectionEnforced { return .allowed }
         if Self.hasExplicitSystemProxy() {
             return .blocked(NetworkSecurityError.proxyConfigured.localizedDescription)
         }
@@ -297,7 +323,7 @@ final class NetworkSecurityGuard {
             }
             guard !Task.isCancelled, delegate.verifiedPinnedTrust,
                   let http = response as? HTTPURLResponse, http.statusCode == 200,
-                  http.url?.host?.caseInsensitiveCompare(AstraServerTrust.protectedHost) == .orderedSame else {
+                  http.url?.host?.caseInsensitiveCompare(NovaXServerTrust.protectedHost) == .orderedSame else {
                 return .unavailable(NetworkSecurityError.connectionUnverified.localizedDescription)
             }
             return .allowed
@@ -309,11 +335,19 @@ final class NetworkSecurityGuard {
         }
     }
 
-    private static func hasExplicitSystemProxy() -> Bool {
+    static func hasExplicitSystemProxy() -> Bool {
         guard let settings = CFNetworkCopySystemProxySettings()?.takeRetainedValue() as? [String: Any] else {
             return false
         }
 
+        return SystemProxyPolicy.hasExplicitProxy(settings)
+    }
+}
+
+/// The keys below are the dictionary schema returned by CFNetwork. Keeping
+/// parsing separate permits deterministic tests for global and scoped settings.
+enum SystemProxyPolicy {
+    static func hasExplicitProxy(_ settings: [String: Any]) -> Bool {
         func dictionaryHasProxy(_ dictionary: [String: Any]) -> Bool {
             func enabled(_ key: String) -> Bool {
                 if let number = dictionary[key] as? NSNumber { return number.boolValue }
@@ -358,7 +392,7 @@ enum StableDeviceHWID {
     private static let lock = NSLock()
     private static let tag = "deviceHwid"
     private static let fallbackTag = "deviceHwidFallbackV1"
-    private static let fallbackPrefix = "ASTRA-HWID-v1-"
+    private static let fallbackPrefix = "NOVAX-HWID-v1-"
 
     private struct SavedHWID {
         let value: String
@@ -539,7 +573,7 @@ enum StableDeviceHWID {
             switch identity {
             case .keychain(let status):
                 if status == -34018 {
-                    return "Bản ký Astra không có quyền truy cập Keychain. Hãy kiểm tra profile và quyền Keychain khi ký lại (HW02; OSStatus \(status))."
+                    return "Bản ký NovaX không có quyền truy cập Keychain. Hãy kiểm tra profile và quyền Keychain khi ký lại (HW02; OSStatus \(status))."
                 }
                 if !protectedDataAvailable {
                     return "Dữ liệu bảo mật chưa sẵn sàng. Hãy mở khóa iPhone rồi thử lại (HW01; OSStatus \(status))."
@@ -547,12 +581,12 @@ enum StableDeviceHWID {
                 return "Keychain từ chối truy cập định danh thiết bị. Hãy thử lại; nếu vẫn lỗi, gửi mã này để kiểm tra bản ký (HW03; OSStatus \(status))."
             case .identityMissing:
                 return protectedDataAvailable
-                    ? "iOS chưa trả về định danh thiết bị. Astra sẽ tự đọc lại khi ứng dụng hoạt động; hãy thử lại sau giây lát (HW04)."
+                    ? "iOS chưa trả về định danh thiết bị. NovaX sẽ tự đọc lại khi ứng dụng hoạt động; hãy thử lại sau giây lát (HW04)."
                     : "Định danh thiết bị chưa sẵn sàng. Hãy mở khóa iPhone rồi thử lại (HW01)."
             case .invalidIdentity:
-                return "Chưa đọc được định danh đã lưu hoặc HWID dự phòng bền vững. Astra giữ nguyên dữ liệu; hãy sao chép thông tin lỗi để được kiểm tra (HW05-DATA)."
+                return "Chưa đọc được định danh đã lưu hoặc HWID dự phòng bền vững. NovaX giữ nguyên dữ liệu; hãy sao chép thông tin lỗi để được kiểm tra (HW05-DATA)."
             case .ambiguousIdentity:
-                return "Các bản lưu chứa định danh HWID khác nhau. Astra giữ nguyên dữ liệu và không tự đổi thiết bị; hãy sao chép thông tin lỗi để được kiểm tra (HW05-CONFLICT)."
+                return "Các bản lưu chứa định danh HWID khác nhau. NovaX giữ nguyên dữ liệu và không tự đổi thiết bị; hãy sao chép thông tin lỗi để được kiểm tra (HW05-CONFLICT)."
             case .invalidInput: break
             }
         }
@@ -569,7 +603,7 @@ struct DeviceUtils {
     private static func hwidMirrorURL(create: Bool, fallback: Bool = false) throws -> URL {
         let base = try FileManager.default.url(for: .applicationSupportDirectory,
             in: .userDomainMask, appropriateFor: nil, create: create)
-        let directory = base.appendingPathComponent("AstraDeviceIdentity", isDirectory: true)
+        let directory = base.appendingPathComponent("NovaXDeviceIdentity", isDirectory: true)
         if create {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                 attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])

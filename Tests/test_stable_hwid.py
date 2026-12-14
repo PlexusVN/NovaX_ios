@@ -29,7 +29,7 @@ class StableHWIDChecks(unittest.TestCase):
 
     def test_actual_swift_policy_and_login_retry(self):
         native = shutil.which('swiftc')
-        distro = os.environ.get('ASTRA_SWIFT_WSL_DISTRIBUTION')
+        distro = os.environ.get('NOVAX_SWIFT_WSL_DISTRIBUTION')
         if native:
             compiler = [native]
             translate = str
@@ -44,7 +44,7 @@ class StableHWIDChecks(unittest.TestCase):
                 return '/mnt/' + path[0].lower() + path[2:]
             execute = lambda binary: ['wsl','-d',distro,'--',translate(binary)]
         else:
-            self.skipTest('requires Swift; optional ASTRA_SWIFT_WSL_DISTRIBUTION enables local Windows checks')
+            self.skipTest('requires Swift; optional NOVAX_SWIFT_WSL_DISTRIBUTION enables local Windows checks')
         utils = (VIEWS / 'SecurityUtils.swift').read_text(encoding='utf-8')
         policy = utils[utils.index('enum StableDeviceHWID {'):utils.index('// END STABLE HWID POLICY')]
         auth = (VIEWS / 'AuthManager.swift').read_text(encoding='utf-8')

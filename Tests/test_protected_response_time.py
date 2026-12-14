@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class ProtectedResponseTimeChecks(unittest.TestCase):
     def test_actual_policy_is_independent_of_wall_clock_and_never_extends_expiry(self):
         compiler = shutil.which('swiftc')
-        distro = os.environ.get('ASTRA_SWIFT_WSL_DISTRIBUTION')
+        distro = os.environ.get('NOVAX_SWIFT_WSL_DISTRIBUTION')
         if compiler:
             command, translate = [compiler], str
             execute = lambda p: [str(p)]

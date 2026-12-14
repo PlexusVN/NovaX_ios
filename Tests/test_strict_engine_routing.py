@@ -27,7 +27,7 @@ class StrictEngineRouting(unittest.TestCase):
 
     def test_actual_production_container_resolver_and_grant_routing(self):
         native = shutil.which('swiftc')
-        distro = os.environ.get('ASTRA_SWIFT_WSL_DISTRIBUTION')
+        distro = os.environ.get('NOVAX_SWIFT_WSL_DISTRIBUTION')
         if native:
             compiler, translate = [native], str
             execute = lambda binary: [str(binary)]
@@ -41,7 +41,7 @@ class StrictEngineRouting(unittest.TestCase):
                 return '/mnt/' + value[0].lower() + value[2:]
             execute = lambda binary: ['wsl','-d',distro,'--',translate(binary)]
         else:
-            self.skipTest('requires Swift; ASTRA_SWIFT_WSL_DISTRIBUTION enables Windows checks')
+            self.skipTest('requires Swift; NOVAX_SWIFT_WSL_DISTRIBUTION enables Windows checks')
         policy = (HELPERS / 'KernelExploit.swift').read_text(encoding='utf-8')
         policy = policy[policy.index('enum ExploitSupportPolicy {'):policy.index('// MARK: - Sandbox & Filesystem Access Helpers')]
         store = (HELPERS / 'ContainerStore.swift').read_text(encoding='utf-8')

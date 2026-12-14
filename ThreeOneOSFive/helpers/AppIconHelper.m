@@ -7,13 +7,13 @@
 // Casting objc_msgSend to an ordinary function loses consumed-self/retained-
 // return semantics. In particular, an initializer returning nil can destroy
 // the allocated receiver before ARC releases that temporary a second time.
-@protocol AstraApplicationRecordInitializing <NSObject>
+@protocol NovaXApplicationRecordInitializing <NSObject>
 - (nullable instancetype)initWithBundleIdentifier:(NSString *)identifier
                                 allowPlaceholder:(BOOL)allowPlaceholder
                                            error:(NSError * _Nullable __autoreleasing * _Nullable)error;
 @end
 
-NSArray<NSString *> *AstraSignedApplicationGroups(void) {
+NSArray<NSString *> *NovaXSignedApplicationGroups(void) {
     // Optional binding keeps older OS versions usable. Read the code signature,
     // not the source .entitlements file or a possibly stale provisioning plist.
     void *security = dlopen("/System/Library/Frameworks/Security.framework/Security", RTLD_LAZY | RTLD_LOCAL);
@@ -666,7 +666,7 @@ NSString * _Nullable containerPathForBundleID(NSString *bundleID) {
             SEL initSel = NSSelectorFromString(@"initWithBundleIdentifier:allowPlaceholder:error:");
             if ([recordClass instancesRespondToSelector:initSel]) {
                 NSError *err = nil;
-                id record = [(id<AstraApplicationRecordInitializing>)[recordClass alloc]
+                id record = [(id<NovaXApplicationRecordInitializing>)[recordClass alloc]
                     initWithBundleIdentifier:bundleID allowPlaceholder:NO error:&err];
                 if (record) {
                     for (NSString *selName in @[@"dataContainerURL", @"containerURL"]) {

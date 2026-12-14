@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class EngineTransactions(unittest.TestCase):
     def test_actual_coordinator_and_provenance(self):
         native = shutil.which('swiftc')
-        distro = os.environ.get('ASTRA_SWIFT_WSL_DISTRIBUTION')
+        distro = os.environ.get('NOVAX_SWIFT_WSL_DISTRIBUTION')
         if native:
             compiler, translate = [native], str
             execute = lambda binary: [str(binary)]
@@ -31,7 +31,7 @@ class EngineTransactions(unittest.TestCase):
                 return '/mnt/' + value[0].lower() + value[2:]
             execute = lambda binary: ['wsl', '-d', distro, '--', translate(binary)]
         else:
-            self.skipTest('requires Swift; ASTRA_SWIFT_WSL_DISTRIBUTION enables Windows checks')
+            self.skipTest('requires Swift; NOVAX_SWIFT_WSL_DISTRIBUTION enables Windows checks')
         transaction = (ROOT / 'ThreeOneOSFive/helpers/PatchTransaction.swift').read_text(encoding='utf-8')
         begin = transaction.index('enum PatchApplicationState:')
         end = transaction.index('enum PatchTransaction {')

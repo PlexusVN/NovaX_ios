@@ -12,7 +12,7 @@ fileprivate final class DirectPatchPermit: NSObject, @unchecked Sendable {
 }
 
 enum DirectPatchExecutionContext {
-    fileprivate static let key = "astra.direct-patch.permit"
+    fileprivate static let key = "novax.direct-patch.permit"
     static func check() throws {
         try Task.checkCancellation()
         try (Thread.current.threadDictionary[key] as? DirectPatchPermit)?.check()
@@ -39,8 +39,8 @@ enum DirectPatchExecutor {
         let permit = DirectPatchPermit()
         let notifications = NotificationCenter.default
         let names = requiresNetwork
-            ? ["AstraNetworkAccessInvalidated", "AstraAuthenticationInvalidated"]
-            : ["AstraAuthenticationInvalidated"]
+            ? ["NovaXNetworkAccessInvalidated", "NovaXAuthenticationInvalidated"]
+            : ["NovaXAuthenticationInvalidated"]
         let observers = names.map { name in
             notifications.addObserver(forName: Notification.Name(name), object: nil, queue: nil) { _ in permit.revoke() }
         }

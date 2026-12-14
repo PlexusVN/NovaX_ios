@@ -57,7 +57,7 @@ struct CatalogApplicationSelfCheck {
             sharedSecret: { try recipient.sharedSecretFromKeyAgreement(with: P256.KeyAgreement.PublicKey(x963Representation: $0)) })
         let now = Date(timeIntervalSince1970: (context["now"] as! NSNumber).doubleValue)
         let manager = FileManager.default
-        let temp = manager.temporaryDirectory.appendingPathComponent("astra-catalog-" + UUID().uuidString, isDirectory: true)
+        let temp = manager.temporaryDirectory.appendingPathComponent("novax-catalog-" + UUID().uuidString, isDirectory: true)
         try manager.createDirectory(at: temp, withIntermediateDirectories: true)
         defer { try? manager.removeItem(at: temp) }
         let entries = fixture["fixtures"] as! [[String: Any]]
@@ -91,7 +91,7 @@ struct CatalogApplicationSelfCheck {
             try check(!AppSecurityConfiguration.permitsProtectedPackage(variant: entry["variant"] as! String,
                 bundleIDs: project.allBundleIdentifiers), "accepted a signed package with a different target")
         }
-        let migrationSuite = "astra-identity-migration-" + UUID().uuidString
+        let migrationSuite = "novax-identity-migration-" + UUID().uuidString
         let migrationDefaults = UserDefaults(suiteName: migrationSuite)!
         defer { migrationDefaults.removePersistentDomain(forName: migrationSuite) }
         let migration = CatalogPatchApplicationRegistry(defaults: migrationDefaults)
@@ -147,7 +147,7 @@ struct CatalogApplicationSelfCheck {
                 }
                 let receipt = try PatchTransaction.apply(project: project, backupRoot: base.appendingPathComponent("backups"), containerResolver: { _ in container })
                 let backupRoot = base.appendingPathComponent("backups")
-                let suite = "astra-catalog-check-" + UUID().uuidString
+                let suite = "novax-catalog-check-" + UUID().uuidString
                 let defaults = UserDefaults(suiteName: suite)!
                 defer { defaults.removePersistentDomain(forName: suite) }
                 let registry = CatalogPatchApplicationRegistry(defaults: defaults)
@@ -205,7 +205,7 @@ struct CatalogApplicationSelfCheck {
                 do {
                     _ = try await DirectPatchExecutor.run(validation: {}) {
                         try PatchTransaction.apply(project: commitProject, backupRoot: revokedBackups, containerResolver: { _ in container }, beforeWrite: { index in
-                            if index == 0 { NotificationCenter.default.post(name: Notification.Name("AstraNetworkAccessInvalidated"), object: nil) }
+                            if index == 0 { NotificationCenter.default.post(name: Notification.Name("NovaXNetworkAccessInvalidated"), object: nil) }
                         })
                     }
                     throw CatalogCheckError.failed("revoked transaction returned success")

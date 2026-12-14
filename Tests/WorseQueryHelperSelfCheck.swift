@@ -30,7 +30,7 @@ final class FileManager {
         try Foundation.FileManager.default.contentsOfDirectory(atPath: path)
     }
 }
-func AstraSignedApplicationGroups() -> [String] { ["group.esign.readonly", "group.esign.rewritten"] }
+func NovaXSignedApplicationGroups() -> [String] { ["group.esign.readonly", "group.esign.rewritten"] }
 func worse_query_group_path(_ group: String) -> String? {
     FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?.path
 }

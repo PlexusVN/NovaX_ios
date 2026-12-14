@@ -7,7 +7,7 @@ enum RecoveryCheckError: Error { case failed(String) }
     }
     static func main() throws {
         let fm = FileManager.default
-        let base = fm.temporaryDirectory.appendingPathComponent("astra-recovery-" + UUID().uuidString)
+        let base = fm.temporaryDirectory.appendingPathComponent("novax-recovery-" + UUID().uuidString)
         try fm.createDirectory(at: base, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: base) }
         let container = base.appendingPathComponent("container", isDirectory: true)

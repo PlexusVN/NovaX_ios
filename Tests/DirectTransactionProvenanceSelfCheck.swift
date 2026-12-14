@@ -16,7 +16,7 @@ private final class IgnoredRemovalFileManager: FileManager, @unchecked Sendable 
     }
     static func main() throws {
         let files=FileManager.default
-        let root=files.temporaryDirectory.appendingPathComponent("astra-direct-provenance-"+UUID().uuidString)
+        let root=files.temporaryDirectory.appendingPathComponent("novax-direct-provenance-"+UUID().uuidString)
         try files.createDirectory(at:root,withIntermediateDirectories:true)
         defer { try? files.removeItem(at:root) }
         let container=root.appendingPathComponent("container"),backup=root.appendingPathComponent("backups")

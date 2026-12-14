@@ -22,7 +22,7 @@ class IntegrationContracts(unittest.TestCase):
                        'com.apple.security.application-groups', 'CFBridgingRelease(value)']:
             self.assertIn(symbol, native)
         helper = (HELPERS / 'WorseQueryHelper.swift').read_text(encoding='utf-8')
-        self.assertLess(helper.index('AstraSignedApplicationGroups()'), helper.index('group.com.novax.app'))
+        self.assertLess(helper.index('NovaXSignedApplicationGroups()'), helper.index('group.com.novax.app'))
         self.assertIn('ExploitSupportPolicy.supportsWorseQuery(', helper)
         self.assertNotIn('build <=', helper)
 
@@ -167,7 +167,7 @@ class IntegrationContracts(unittest.TestCase):
         self.assertIn('currentAccessProvider == .legacy3105', store.split('private static var shouldUseBadQuery: Bool')[1].split('private static let')[0])
         native_mcm = (ROOT / 'ThreeOneOSFive/exploit/mcm_bridge.m').read_text(encoding='utf-8')
         activate = extract_function(native_mcm, 'NSString *MCMActivateContainerPath(')
-        self.assertLess(activate.index('!AstraUses3105ContainerAccess()'), activate.index('MCMActiveLeases()'))
+        self.assertLess(activate.index('!NovaXUses3105ContainerAccess()'), activate.index('MCMActiveLeases()'))
         service = (HELPERS / 'FeaturePatchService.swift').read_text(encoding='utf-8')
         apply = extract_function(service, 'private func applyPatchInOperation(')
         self.assertIn('try await DirectPatchExecutor.run(validation:', apply)
@@ -185,7 +185,7 @@ class IntegrationContracts(unittest.TestCase):
         self.assertLess(stage, workflow.index('- name: Package IPA'))
         self.assertIn('--entitlements ThreeOneOSFive/ThreeOneOSFive.entitlements', workflow[stage:])
         self.assertIn('codesign -d --entitlements :-', workflow[stage:])
-        for symbol in ['_worse_query', '_worse_query_release', '_AstraSignedApplicationGroups']:
+        for symbol in ['_worse_query', '_worse_query_release', '_NovaXSignedApplicationGroups']:
             self.assertIn('nm -j "$APP_NAME/$EXECUTABLE" | grep -Fx "' + symbol + '"', workflow)
 
     @unittest.skipUnless(sys.platform == 'darwin' and shutil.which('swiftc'), 'requires macOS Swift compiler')

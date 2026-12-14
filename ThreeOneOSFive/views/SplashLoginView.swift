@@ -40,7 +40,6 @@ struct SplashLoginView: View {
 
     @State private var showKey: Bool = false
     @State private var showCommunityAlert: Bool = false
-    @State private var showQuickSettings: Bool = false
 
     @Namespace private var logoNamespace
     private static var hasCompletedInitialSplash = false
@@ -78,11 +77,6 @@ struct SplashLoginView: View {
                     .transition(.scale(scale: 0.96).combined(with: .opacity))
                     .zIndex(100)
             }
-        }
-        .sheet(isPresented: $showQuickSettings) {
-            SettingsView()
-                .environmentObject(appState)
-                .environmentObject(updateManager)
         }
         .onAppear {
             startLoadingSequence()
@@ -128,7 +122,7 @@ struct SplashLoginView: View {
                 }
 
                 VStack(spacing: 10) {
-                    Text("Astra")
+                    Text("NovaX")
                         .font(.system(size: 34, weight: .bold, design: .rounded))
                         .foregroundStyle(
                             LinearGradient(
@@ -204,38 +198,10 @@ struct SplashLoginView: View {
     private var loginView: some View {
         ScrollView {
             VStack(spacing: 0) {
-                // Nút điều khiển / Cài đặt nhanh tròn ở góc trên bên trái (khớp 100% nút sliders-horizontal của Preview)
-                HStack {
-                    Button {
-                        Haptics.light()
-                        showQuickSettings = true
-                    } label: {
-                        Image(systemName: "slider.horizontal.3")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(AppTheme.gamingBlueBright)
-                            .frame(width: 40, height: 40)
-                            .background(Color(hex: 0x0B1628))
-                            .clipShape(Circle())
-                            .overlay(
-                                Circle()
-                                    .stroke(Color(hex: 0x1E3A5F), lineWidth: 1)
-                            )
-                            .shadow(color: Color.black.opacity(0.45), radius: 10, x: 0, y: 4)
-                            .shadow(color: AppTheme.gamingBlue.opacity(0.22), radius: 8, x: 0, y: 0)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Cài đặt nhanh")
-
-                    Spacer()
-                }
-                .padding(.horizontal, 20)
-                .padding(.top, 10)
-                .opacity(formOpacity)
-
                 // Logo 92x92 cố định hiển thị trên đỉnh form đăng nhập, luôn có mặt (không bao giờ bị mất)
                 appLogoView(size: 92, cornerRadius: 24)
                     .matchedGeometryEffect(id: "NOVAX_AVATAR_LOGO", in: logoNamespace)
-                    .padding(.top, 6)
+                    .padding(.top, 24)
                     .padding(.bottom, 16)
 
                 brandTitle
@@ -328,7 +294,7 @@ struct SplashLoginView: View {
 
     private var brandTitle: some View {
         VStack(spacing: 9) {
-            Text("Astra")
+            Text("NovaX")
                 .font(.system(size: 40, weight: .bold, design: .rounded))
                 .foregroundStyle(
                     LinearGradient(
@@ -474,7 +440,7 @@ struct SplashLoginView: View {
                 Button {
                     Haptics.light()
                     UIPasteboard.general.string = auth.hwid.isEmpty
-                        ? "Astra · HWID\niOS=\(AppInfo.osVersion) (\(AppInfo.osBuild))\n" + (auth.hwidFailure ?? "Đang chờ định danh thiết bị.")
+                        ? "NovaX · HWID\niOS=\(AppInfo.osVersion) (\(AppInfo.osBuild))\n" + (auth.hwidFailure ?? "Đang chờ định danh thiết bị.")
                         : auth.hwid
                     Haptics.success()
                 } label: {
@@ -593,7 +559,7 @@ struct SplashLoginView: View {
                     .font(.system(size: 11, weight: .bold))
                     .tracking(0.45)
                     .foregroundStyle(Color(hex: 0x22C55E))
-                Text("Đang mở giao diện chính của Astra…")
+                Text("Đang mở giao diện chính của NovaX…")
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundStyle(Color(hex: 0xD6E5FF))
             }
@@ -608,7 +574,7 @@ struct SplashLoginView: View {
                 .stroke(Color(hex: 0x22C55E).opacity(0.35), lineWidth: 1)
         )
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Đăng nhập thành công. Đang mở Astra.")
+        .accessibilityLabel("Đăng nhập thành công. Đang mở NovaX.")
     }
 
     private var statusPill: some View {
@@ -905,7 +871,7 @@ struct SplashLoginView: View {
     private func communityButton(title: String, username: String) -> some View {
         Button {
             Haptics.light()
-            AstraDeveloperDirectory.openTelegram(username)
+            NovaXDeveloperDirectory.openTelegram(username)
             withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
                 showCommunityAlert = false
             }

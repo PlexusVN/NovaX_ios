@@ -16,10 +16,10 @@ enum DeviceEnvironmentSelfCheck {
         try expect(DeviceEnvironmentInspector.evaluate(snapshot).state == .blocked, "coherent rootless bootstrap")
         snapshot.paths = ["/var/jb/var/lib/dpkg/status"]; snapshot.links = ["/var/jb"]
         try expect(DeviceEnvironmentInspector.evaluate(snapshot).state == .blocked, "rootless topology plus package database")
-        snapshot = DeviceEnvironmentSnapshot(); snapshot.images = ["/System/Library/Frameworks/Foundation.framework/Foundation", "/App/Astra.app/Frameworks/AirliftFFI.framework/AirliftFFI"]
+        snapshot = DeviceEnvironmentSnapshot(); snapshot.images = ["/System/Library/Frameworks/Foundation.framework/Foundation", "/App/NovaX.app/Frameworks/AirliftFFI.framework/AirliftFFI"]
         try expect(DeviceEnvironmentInspector.evaluate(snapshot).state == .allowed, "system and AirLift framework remain supported")
         for name in ["FridaGadget.dylib", "libellekit.dylib", "libhooker.dylib", "MobileSubstrate.dylib", "libcycript.dylib"] {
-            snapshot.images = ["/App/Astra.app/Frameworks/" + name]
+            snapshot.images = ["/App/NovaX.app/Frameworks/" + name]
             try expect(DeviceEnvironmentInspector.evaluate(snapshot).state == .blocked, "injected library \(name)")
         }
         snapshot.images = ["/usr/lib/FridaGadget.dylib"]
@@ -48,6 +48,14 @@ enum DeviceEnvironmentSelfCheck {
         let result = SecurityCheckResult(mask: 1023, environment: environment)
         try expect(result.isCompromised && !result.permitsProtectedOperation, "a valid IPA seal cannot override a blocked environment")
         try expect(!SecurityCheckResult(mask: 1023).permitsProtectedOperation, "missing environment measurement cannot authorize a protected operation")
+        let clean = DeviceEnvironmentResult(checkedMask: DeviceEnvironmentResult.requiredMask, signalMask: 0)
+        let withoutSeal = SecurityCheckResult(mask: 0, environment: clean, releaseRequired: false)
+        try expect(withoutSeal.permitsProtectedOperation && withoutSeal.mask == 0 && withoutSeal.releaseID.isEmpty,
+                   "environment-only protection accepts a clean sideload without fabricating a release seal")
+        try expect(!SecurityCheckResult(mask: 0, environment: environment, releaseRequired: false).permitsProtectedOperation,
+                   "Frida is blocked even when release seal enforcement is disabled")
+        try expect(!SecurityCheckResult(mask: 0, releaseRequired: false).permitsProtectedOperation,
+                   "environment-only policy still requires a completed observation")
         let url = URL(string: AppSecurityConfiguration.apiOrigin + "/api/v2/security/integrity-v2")!
         // This executable does not link SecureAPIClient; endpoint interoperability
         // is tested separately by ProtectedArtifactSelfCheck.

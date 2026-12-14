@@ -32,30 +32,30 @@ static int64_t consumedHandle = 42, releasedHandle = -1;
 static NSUInteger created = 0, freed = 0, activeQueries = 0;
 static NSUInteger opened = 0, closed = 0;
 static uint64_t lastFlags = 0;
-static NSString *groupID = @"group.astra.native.fixture";
+static NSString *groupID = @"group.novax.native.fixture";
 
-@interface NSFileManager (AstraQueryFixture)
-- (NSURL *)astra_fixtureGroup:(NSString *)identifier;
-- (BOOL)astra_fixtureLink:(NSString *)path withDestinationPath:(NSString *)destination error:(NSError **)error;
-- (BOOL)astra_fixtureRemove:(NSString *)path error:(NSError **)error;
+@interface NSFileManager (NovaXQueryFixture)
+- (NSURL *)novax_fixtureGroup:(NSString *)identifier;
+- (BOOL)novax_fixtureLink:(NSString *)path withDestinationPath:(NSString *)destination error:(NSError **)error;
+- (BOOL)novax_fixtureRemove:(NSString *)path error:(NSError **)error;
 @end
-@implementation NSFileManager (AstraQueryFixture)
-- (BOOL)astra_fixtureLink:(NSString *)path withDestinationPath:(NSString *)destination error:(NSError **)error {
-    if (denyProbeLink && [path containsString:@".astra-wq-probe-"]) {
+@implementation NSFileManager (NovaXQueryFixture)
+- (BOOL)novax_fixtureLink:(NSString *)path withDestinationPath:(NSString *)destination error:(NSError **)error {
+    if (denyProbeLink && [path containsString:@".novax-wq-probe-"]) {
         if (error) *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileWriteNoPermissionError userInfo:
             @{NSUnderlyingErrorKey: [NSError errorWithDomain:NSPOSIXErrorDomain code:EACCES userInfo:nil], NSFilePathErrorKey:path}];
         errno = EACCES; return NO;
     }
-    return [self astra_fixtureLink:path withDestinationPath:destination error:error];
+    return [self novax_fixtureLink:path withDestinationPath:destination error:error];
 }
-- (BOOL)astra_fixtureRemove:(NSString *)path error:(NSError **)error {
+- (BOOL)novax_fixtureRemove:(NSString *)path error:(NSError **)error {
     if (denyCachesRemoval && [path hasSuffix:@"/Library/Caches"]) {
         if (error) *error = [NSError errorWithDomain:NSPOSIXErrorDomain code:EPERM userInfo:@{NSFilePathErrorKey:path}];
         errno = EPERM; return NO;
     }
-    return [self astra_fixtureRemove:path error:error];
+    return [self novax_fixtureRemove:path error:error];
 }
-- (NSURL *)astra_fixtureGroup:(NSString *)identifier {
+- (NSURL *)novax_fixtureGroup:(NSString *)identifier {
     if (throwGroupException) @throw [NSException exceptionWithName:NSInvalidArgumentException reason:@"fixture: re-signed group denied" userInfo:nil];
     return groupAvailable && [identifier isEqualToString:groupID] ? groupRoot : nil;
 }
@@ -138,17 +138,17 @@ int main(void) {
     @autoreleasepool {
         NSFileManager *files = [NSFileManager defaultManager];
         NSURL *base = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
-            [@"astra-wq-native-" stringByAppendingString:NSUUID.UUID.UUIDString]]];
+            [@"novax-wq-native-" stringByAppendingString:NSUUID.UUID.UUIDString]]];
         groupRoot = [base URLByAppendingPathComponent:@"group"];
         [files createDirectoryAtURL:[groupRoot URLByAppendingPathComponent:@"Library/Caches"]
             withIntermediateDirectories:YES attributes:nil error:NULL];
         Method original = class_getInstanceMethod(object_getClass(files), @selector(containerURLForSecurityApplicationGroupIdentifier:));
-        Method replacement = class_getInstanceMethod(NSFileManager.class, @selector(astra_fixtureGroup:));
+        Method replacement = class_getInstanceMethod(NSFileManager.class, @selector(novax_fixtureGroup:));
         method_exchangeImplementations(original, replacement);
         Method linkOriginal = class_getInstanceMethod(NSFileManager.class, @selector(createSymbolicLinkAtPath:withDestinationPath:error:));
-        Method linkReplacement = class_getInstanceMethod(NSFileManager.class, @selector(astra_fixtureLink:withDestinationPath:error:));
+        Method linkReplacement = class_getInstanceMethod(NSFileManager.class, @selector(novax_fixtureLink:withDestinationPath:error:));
         Method removeOriginal = class_getInstanceMethod(NSFileManager.class, @selector(removeItemAtPath:error:));
-        Method removeReplacement = class_getInstanceMethod(NSFileManager.class, @selector(astra_fixtureRemove:error:));
+        Method removeReplacement = class_getInstanceMethod(NSFileManager.class, @selector(novax_fixtureRemove:error:));
         method_exchangeImplementations(linkOriginal, linkReplacement);
         method_exchangeImplementations(removeOriginal, removeReplacement);
         @try {
@@ -166,7 +166,7 @@ int main(void) {
             NSCAssert([probeFailure containsString:@"stage=preflight_create_symlink"] &&
                 [probeFailure containsString:@"NSCocoaErrorDomain"] && [probeFailure containsString:@"NSPOSIXErrorDomain code=13"], @"underlying filesystem error lost");
             NSArray *libraryChildren = [files contentsOfDirectoryAtPath:[groupRoot.path stringByAppendingPathComponent:@"Library"] error:NULL];
-            for (NSString *name in libraryChildren) NSCAssert(![name hasPrefix:@".astra-wq-probe-"], @"failed probe leaked its directory");
+            for (NSString *name in libraryChildren) NSCAssert(![name hasPrefix:@".novax-wq-probe-"], @"failed probe leaked its directory");
             denyProbeLink = NO;
             denyCachesRemoval = YES;
             NSCAssert(worse_query(target, groupID, NO, NO) == -4, @"existing Caches failure hidden");

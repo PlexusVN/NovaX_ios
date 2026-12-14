@@ -2,7 +2,7 @@ import Foundation
 import Security
 import CryptoKit
 
-public struct AstraServerEnvelope: Codable {
+public struct NovaXServerEnvelope: Codable {
     public let protocolVersion: Int
     public let kid: String
     public let purpose: String
@@ -51,8 +51,8 @@ public final class ServerSignatureVerifier {
         self.trustedPublicKeys = trustedPublicKeys
     }
 
-    public func canonicalEnvelopeString(_ envelope: AstraServerEnvelope) -> String {
-        ["ASTRA-SERVER-V2", envelope.kid, envelope.purpose,
+    public func canonicalEnvelopeString(_ envelope: NovaXServerEnvelope) -> String {
+        ["NOVAX-SERVER-V2", envelope.kid, envelope.purpose,
          envelope.requestNonce, String(envelope.issuedMs), String(envelope.expiresMs),
          envelope.payloadSha256].joined(separator: "\n")
     }
@@ -60,18 +60,18 @@ public final class ServerSignatureVerifier {
     /// Decode only the exact signed bytes, never the response's unsigned siblings.
     public func verifiedPayload(in responseData: Data, expectedNonce: String,
                                 expectedPurpose: String) throws -> Data {
-        struct Response: Decodable { let astra_v2: AstraServerEnvelope }
+        struct Response: Decodable { let novax_v2: NovaXServerEnvelope }
         guard responseData.count <= 24 * 1024 * 1024,
               let response = try? JSONDecoder().decode(Response.self, from: responseData),
-              let payload = Data(base64Encoded: response.astra_v2.payloadBase64),
-              verifyEnvelope(envelope: response.astra_v2, expectedNonce: expectedNonce,
+              let payload = Data(base64Encoded: response.novax_v2.payloadBase64),
+              verifyEnvelope(envelope: response.novax_v2, expectedNonce: expectedNonce,
                              expectedPurpose: expectedPurpose, payloadData: payload) else {
             throw ServerSignatureError.invalidSignedResponse
         }
         return payload
     }
 
-    public func verifyEnvelope(envelope: AstraServerEnvelope, expectedNonce: String,
+    public func verifyEnvelope(envelope: NovaXServerEnvelope, expectedNonce: String,
                                expectedPurpose: String, payloadData: Data,
                                now: Date = Date(), maximumLifetimeMs: Int64 = 300_000) -> Bool {
         guard envelope.protocolVersion == 2,

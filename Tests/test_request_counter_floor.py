@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class RequestCounterFloorTests(unittest.TestCase):
     def test_counter_floor_is_monotonic_durable_and_strictly_parsed(self):
         compiler = shutil.which('swiftc')
-        distribution = os.environ.get('ASTRA_SWIFT_WSL_DISTRIBUTION')
+        distribution = os.environ.get('NOVAX_SWIFT_WSL_DISTRIBUTION')
         if compiler:
             command, translate = [compiler], str
             execute = lambda p: [str(p)]

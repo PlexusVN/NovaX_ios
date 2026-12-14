@@ -1,4 +1,4 @@
-name: Build Astra Unsigned IPA
+name: Build NovaX Unsigned IPA
 
 on:
   push:
@@ -35,20 +35,20 @@ jobs:
       - name: Verify TLS pin allowlist has no trust-only fallback
         run: |
           swiftc ThreeOneOSFive/helpers/AppSecurityConfiguration.swift \
-            Tests/CertificatePinSelfCheck.swift -o "$RUNNER_TEMP/astra-pins-selfcheck"
-          "$RUNNER_TEMP/astra-pins-selfcheck"
+            Tests/CertificatePinSelfCheck.swift -o "$RUNNER_TEMP/novax-pins-selfcheck"
+          "$RUNNER_TEMP/novax-pins-selfcheck"
 
       - name: Verify strict 3105, worse_query and AirLift OS/build routing
         run: |
           python3 Tests/extract_support_policy.py ThreeOneOSFive/helpers/KernelExploit.swift "$RUNNER_TEMP/SupportPolicy.swift"
-          swiftc "$RUNNER_TEMP/SupportPolicy.swift" Tests/IOSCompatibilitySelfCheck.swift Tests/Upstream3105SupportPolicy.swift -o "$RUNNER_TEMP/astra-os-routes-selfcheck"
-          "$RUNNER_TEMP/astra-os-routes-selfcheck"
+          swiftc "$RUNNER_TEMP/SupportPolicy.swift" Tests/IOSCompatibilitySelfCheck.swift Tests/Upstream3105SupportPolicy.swift -o "$RUNNER_TEMP/novax-os-routes-selfcheck"
+          "$RUNNER_TEMP/novax-os-routes-selfcheck"
 
       - name: Verify protected lease renewal under latency and clock skew
         run: |
           swiftc ThreeOneOSFive/helpers/ProtectedReleaseLease.swift \
-            Tests/ProtectedLeaseSelfCheck.swift -o "$RUNNER_TEMP/astra-lease-selfcheck"
-          "$RUNNER_TEMP/astra-lease-selfcheck"
+            Tests/ProtectedLeaseSelfCheck.swift -o "$RUNNER_TEMP/novax-lease-selfcheck"
+          "$RUNNER_TEMP/novax-lease-selfcheck"
 
       - name: Verify protected download CryptoKit interoperability
         run: |
@@ -59,44 +59,44 @@ jobs:
             ThreeOneOSFive/helpers/NetworkAccessGate.swift \
             ThreeOneOSFive/helpers/ServerSignatureVerifier.swift \
             ThreeOneOSFive/helpers/ProtectedArtifactDecoder.swift \
-            Tests/ProtectedArtifactSelfCheck.swift -o "$RUNNER_TEMP/astra-security-selfcheck"
-          "$RUNNER_TEMP/astra-security-selfcheck" Tests/Fixtures/artifact_crypto_v1.json
+            Tests/ProtectedArtifactSelfCheck.swift -o "$RUNNER_TEMP/novax-security-selfcheck"
+          "$RUNNER_TEMP/novax-security-selfcheck" Tests/Fixtures/artifact_crypto_v1.json
 
       - name: Verify literal license transport and error handling
         run: |
           swiftc ThreeOneOSFive/helpers/LicenseVerification.swift \
-            Tests/LicenseVerificationSelfCheck.swift -o "$RUNNER_TEMP/astra-license-selfcheck"
-          "$RUNNER_TEMP/astra-license-selfcheck"
+            Tests/LicenseVerificationSelfCheck.swift -o "$RUNNER_TEMP/novax-license-selfcheck"
+          "$RUNNER_TEMP/novax-license-selfcheck"
 
       - name: Verify production protected download response guards and context lifetime
         run: |
           python3 Tests/extract_protected_download.py "$RUNNER_TEMP/ProtectedDownload.swift"
           swiftc ThreeOneOSFive/helpers/AppSecurityConfiguration.swift \
             "$RUNNER_TEMP/ProtectedDownload.swift" \
-            Tests/ProtectedDownloadSelfCheck.swift -o "$RUNNER_TEMP/astra-download-selfcheck"
-          "$RUNNER_TEMP/astra-download-selfcheck"
+            Tests/ProtectedDownloadSelfCheck.swift -o "$RUNNER_TEMP/novax-download-selfcheck"
+          "$RUNNER_TEMP/novax-download-selfcheck"
 
       - name: Verify license-scoped device identity and migration
         run: |
           swiftc ThreeOneOSFive/helpers/AppSecurityConfiguration.swift \
             ThreeOneOSFive/helpers/DeviceIdentityService.swift \
-            Tests/DeviceIdentitySelfCheck.swift -o "$RUNNER_TEMP/astra-identity-selfcheck"
-          "$RUNNER_TEMP/astra-identity-selfcheck"
+            Tests/DeviceIdentitySelfCheck.swift -o "$RUNNER_TEMP/novax-identity-selfcheck"
+          "$RUNNER_TEMP/novax-identity-selfcheck"
 
       - name: Verify device recovery storage interruption safety
         run: |
           swiftc ThreeOneOSFive/helpers/AppSecurityConfiguration.swift \
             ThreeOneOSFive/helpers/DeviceIdentityService.swift \
-            Tests/DeviceRecoverySelfCheck.swift -o "$RUNNER_TEMP/astra-recovery-storage-selfcheck"
-          "$RUNNER_TEMP/astra-recovery-storage-selfcheck"
+            Tests/DeviceRecoverySelfCheck.swift -o "$RUNNER_TEMP/novax-recovery-storage-selfcheck"
+          "$RUNNER_TEMP/novax-recovery-storage-selfcheck"
 
       - name: Verify recovery authorization contract
         run: |
           python3 Tests/extract_recovery_contract.py \
             ThreeOneOSFive/helpers "$RUNNER_TEMP/RecoveryContract.swift"
           swiftc "$RUNNER_TEMP/RecoveryContract.swift" \
-            Tests/ProtectedRecoverySelfCheck.swift -o "$RUNNER_TEMP/astra-recovery-contract-selfcheck"
-          "$RUNNER_TEMP/astra-recovery-contract-selfcheck"
+            Tests/ProtectedRecoverySelfCheck.swift -o "$RUNNER_TEMP/novax-recovery-contract-selfcheck"
+          "$RUNNER_TEMP/novax-recovery-contract-selfcheck"
 
       - name: Verify actual recovery flow with isolated transport
         run: |
@@ -105,8 +105,8 @@ jobs:
           swiftc ThreeOneOSFive/helpers/AppSecurityConfiguration.swift \
             ThreeOneOSFive/helpers/DeviceIdentityService.swift \
             "$RUNNER_TEMP/RecoveryFlow.swift" \
-            Tests/ProtectedRecoveryFlowSelfCheck.swift -o "$RUNNER_TEMP/astra-recovery-flow-selfcheck"
-          "$RUNNER_TEMP/astra-recovery-flow-selfcheck"
+            Tests/ProtectedRecoveryFlowSelfCheck.swift -o "$RUNNER_TEMP/novax-recovery-flow-selfcheck"
+          "$RUNNER_TEMP/novax-recovery-flow-selfcheck"
 
       - name: Verify pinned-TLS enrollment and bounded session retries
         run: |
@@ -115,8 +115,8 @@ jobs:
           swiftc ThreeOneOSFive/helpers/AppSecurityConfiguration.swift \
             ThreeOneOSFive/helpers/DeviceIdentityService.swift \
             "$RUNNER_TEMP/IdentityResume.swift" \
-            Tests/ProtectedIdentityResumeSelfCheck.swift -o "$RUNNER_TEMP/astra-identity-resume-selfcheck"
-          "$RUNNER_TEMP/astra-identity-resume-selfcheck"
+            Tests/ProtectedIdentityResumeSelfCheck.swift -o "$RUNNER_TEMP/novax-identity-resume-selfcheck"
+          "$RUNNER_TEMP/novax-identity-resume-selfcheck"
 
       - name: Verify legacy and arbitrary-target catalog decoding and transactions
         run: |
@@ -129,9 +129,9 @@ jobs:
             ThreeOneOSFive/helpers/DirectPatchExecutor.swift \
             ThreeOneOSFive/helpers/PatchTransaction.swift \
             "$RUNNER_TEMP/CatalogIdentity.swift" \
-            Tests/CatalogApplicationSelfCheck.swift -o "$RUNNER_TEMP/astra-catalog-selfcheck"
-          "$RUNNER_TEMP/astra-catalog-selfcheck" Tests/Fixtures/catalog
-          "$RUNNER_TEMP/astra-catalog-selfcheck" Tests/Fixtures/catalog-custom
+            Tests/CatalogApplicationSelfCheck.swift -o "$RUNNER_TEMP/novax-catalog-selfcheck"
+          "$RUNNER_TEMP/novax-catalog-selfcheck" Tests/Fixtures/catalog
+          "$RUNNER_TEMP/novax-catalog-selfcheck" Tests/Fixtures/catalog-custom
 
       - name: Verify transaction crash recovery and final restore bytes
         run: |
@@ -139,8 +139,8 @@ jobs:
             ThreeOneOSFive/helpers/DirectPatchExecutor.swift \
             ThreeOneOSFive/helpers/PatchTransaction.swift \
             Tests/DirectTransactionBoundaries.swift \
-            Tests/DirectTransactionProvenanceSelfCheck.swift -o "$RUNNER_TEMP/astra-direct-transaction-selfcheck"
-          "$RUNNER_TEMP/astra-direct-transaction-selfcheck"
+            Tests/DirectTransactionProvenanceSelfCheck.swift -o "$RUNNER_TEMP/novax-direct-transaction-selfcheck"
+          "$RUNNER_TEMP/novax-direct-transaction-selfcheck"
 
       - name: Verify network-only policy and legacy integrity regressions
         run: |
@@ -150,8 +150,8 @@ jobs:
             ThreeOneOSFive/helpers/AntiTamper.swift \
             ThreeOneOSFive/helpers/DeviceEnvironmentInspector.swift \
             Tests/DeviceEnvironmentSelfCheck.swift \
-            Tests/IntegritySelfCheck.swift -o "$RUNNER_TEMP/astra-integrity-selfcheck"
-          "$RUNNER_TEMP/astra-integrity-selfcheck" Tests/Fixtures/integrity_release.json
+            Tests/IntegritySelfCheck.swift -o "$RUNNER_TEMP/novax-integrity-selfcheck"
+          "$RUNNER_TEMP/novax-integrity-selfcheck" Tests/Fixtures/integrity_release.json
 
       - name: Cache iOS 16 native compilation
         uses: actions/cache@v4
@@ -183,20 +183,20 @@ jobs:
           APP_NAME=$(find build -maxdepth 1 -name "*.app" -type d | head -n 1)
           test -n "$APP_NAME"
           test -d "$APP_NAME"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$APP_NAME/Info.plist")" = "Astra"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_NAME/Info.plist")" = "2.4"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP_NAME/Info.plist")" = "43"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$APP_NAME/Info.plist")" = "NovaX"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_NAME/Info.plist")" = "4.0"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP_NAME/Info.plist")" = "44"
           EXECUTABLE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP_NAME/Info.plist")
           test -x "$APP_NAME/$EXECUTABLE"
           python3 ReleaseTools/verify_native_compatibility.py --app "$APP_NAME" --max-ios 16.0
           nm -gj "$APP_NAME/$EXECUTABLE" | grep -Fx "_ALGetGrappaToken"
           # Release uses hidden C visibility. These bridges are internal app
           # symbols, so include local symbols rather than requiring exports.
-          nm -j "$APP_NAME/$EXECUTABLE" | grep -Fx "_AstraUses3105ContainerAccess"
+          nm -j "$APP_NAME/$EXECUTABLE" | grep -Fx "_NovaXUses3105ContainerAccess"
           nm -j "$APP_NAME/$EXECUTABLE" | grep -Fx "_worse_query"
           nm -j "$APP_NAME/$EXECUTABLE" | grep -Fx "_worse_query_release"
           nm -j "$APP_NAME/$EXECUTABLE" | grep -Fx "_worse_query_group_path"
-          nm -j "$APP_NAME/$EXECUTABLE" | grep -Fx "_AstraSignedApplicationGroups"
+          nm -j "$APP_NAME/$EXECUTABLE" | grep -Fx "_NovaXSignedApplicationGroups"
           strings "$APP_NAME/$EXECUTABLE" | grep -F "RemoteXPC timed out after 6s"
           strings "$APP_NAME/$EXECUTABLE" | grep -F "timeout fallback trying raw RPPairing"
           strings "$APP_NAME/$EXECUTABLE" | grep -F "AirTraffic write timed out after 180s; operation cancelled"
@@ -215,8 +215,8 @@ jobs:
           # with a profile which actually authorizes an accessible App Group.
           codesign --force --sign - --generate-entitlement-der \
             --entitlements ThreeOneOSFive/ThreeOneOSFive.entitlements "$APP_NAME"
-          codesign -d --entitlements :- "$APP_NAME" > "$RUNNER_TEMP/astra-entitlements.plist"
-          python3 -c 'import plistlib,sys; p=plistlib.load(open(sys.argv[1],"rb")); assert "group.com.novax.app" in p.get("com.apple.security.application-groups",[])' "$RUNNER_TEMP/astra-entitlements.plist"
+          codesign -d --entitlements :- "$APP_NAME" > "$RUNNER_TEMP/novax-entitlements.plist"
+          python3 -c 'import plistlib,sys; p=plistlib.load(open(sys.argv[1],"rb")); assert "group.com.novax.app" in p.get("com.apple.security.application-groups",[])' "$RUNNER_TEMP/novax-entitlements.plist"
 
       - name: Package IPA
         run: |
@@ -225,10 +225,10 @@ jobs:
           cp -R "$APP_NAME" build/Payload/
 
           cd build
-          zip -r Astra.ipa Payload
+          zip -r NovaX.ipa Payload
 
       - name: Upload IPA Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Astra-Unsigned-IPA-2.4-43
-          path: build/Astra.ipa
+          name: NovaX-Unsigned-IPA-4.0-44
+          path: build/NovaX.ipa

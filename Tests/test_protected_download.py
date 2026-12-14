@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class ProtectedDownloadChecks(unittest.TestCase):
     def test_actual_download_response_guards(self):
         compiler = shutil.which('swiftc')
-        distro = os.environ.get('ASTRA_SWIFT_WSL_DISTRIBUTION')
+        distro = os.environ.get('NOVAX_SWIFT_WSL_DISTRIBUTION')
         if compiler:
             command, translate = [compiler], str
             execute = lambda binary: [str(binary)]
@@ -26,7 +26,7 @@ class ProtectedDownloadChecks(unittest.TestCase):
                 return '/mnt/' + value[0].lower() + value[2:]
             execute = lambda binary: ['wsl', '-d', distro, '--', translate(binary)]
         else:
-            self.skipTest('requires Swift; ASTRA_SWIFT_WSL_DISTRIBUTION enables Windows checks')
+            self.skipTest('requires Swift; NOVAX_SWIFT_WSL_DISTRIBUTION enables Windows checks')
         with tempfile.TemporaryDirectory() as directory:
             actual = Path(directory)/'ProtectedDownload.swift'
             actual.write_text(source(), encoding='utf-8')

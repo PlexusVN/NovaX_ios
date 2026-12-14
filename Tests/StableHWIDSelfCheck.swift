@@ -208,7 +208,7 @@ final class HWIDMemory: @unchecked Sendable {
         try expect(StableDeviceHWID.failureMessage(DeviceIdentityError.ambiguousIdentity,protectedDataAvailable:true).contains("HW05-CONFLICT"), "true UUID conflict diagnostics were not distinguished")
 
         let fallbackUUID = UUID(uuidString:"CCCCCCCC-CCCC-4CCC-8CCC-CCCCCCCCCCCC")!
-        let fallbackValue = "ASTRA-HWID-v1-" + fallbackUUID.uuidString
+        let fallbackValue = "NOVAX-HWID-v1-" + fallbackUUID.uuidString
         do {
             let primary=HWIDMemory("corrupted"),mirror=HWIDMemory("corrupted-backup")
             let fallback=HWIDMemory(),fallbackMirror=HWIDMemory()
@@ -318,7 +318,7 @@ final class HWIDMemory: @unchecked Sendable {
         }
         do {
             let primary=HWIDMemory("corrupted"),fallback=HWIDMemory(fallbackValue)
-            let fallbackMirror=HWIDMemory("ASTRA-HWID-v1-"+UUID().uuidString)
+            let fallbackMirror=HWIDMemory("NOVAX-HWID-v1-"+UUID().uuidString)
             do { _=try StableDeviceHWID.resolve(storage:primary.storage,vendorID:nil,
                 fallbackStorage:fallback.storage,fallbackMirror:fallbackMirror.storage);throw CheckError.failed("conflicting fallback identities were accepted") }
             catch DeviceIdentityError.ambiguousIdentity {}
@@ -335,9 +335,9 @@ final class HWIDMemory: @unchecked Sendable {
         }
         try expect(StableDeviceHWID.isUsable(fallbackValue),"generated application HWID was rejected by login fast path")
         try expect(!StableDeviceHWID.isUsable(String(repeating:"a",count:40)),"unsupported legacy hash was guessed as a registered identity")
-        try expect(!StableDeviceHWID.isUsable("ASTRA-HWID-v1-invalid"),"malformed application HWID accepted")
+        try expect(!StableDeviceHWID.isUsable("NOVAX-HWID-v1-invalid"),"malformed application HWID accepted")
         do {
-            let path=FileManager.default.temporaryDirectory.appendingPathComponent("astra-hwid-fallback-"+UUID().uuidString)
+            let path=FileManager.default.temporaryDirectory.appendingPathComponent("novax-hwid-fallback-"+UUID().uuidString)
             defer { try? FileManager.default.removeItem(at:path) }
             let disk=DeviceIdentityStorage(read:{key in
                 precondition(key=="deviceHwidFallbackV1")

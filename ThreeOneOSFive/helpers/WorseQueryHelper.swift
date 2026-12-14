@@ -1,8 +1,8 @@
 //
 //  WorseQueryHelper.swift
-//  ThreeOneOSFive / Astra
+//  ThreeOneOSFive / NovaX
 //
-//  Created for Astra No-Pairing Container Access Integration.
+//  Created for NovaX No-Pairing Container Access Integration.
 //  Provides high-level Swift APIs for on-device sandbox escape via worse_query.
 //
 
@@ -31,7 +31,7 @@ public enum WorseQueryError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .appGroupUnavailable:
-            return "Bản ký Astra hiện tại không có App Group truy cập được nên chưa thể dùng worse_query không cần VPN/pairing. Hãy ký lại bằng profile có App Group hợp lệ và giữ quyền App Group khi ký ESign."
+            return "Bản ký NovaX hiện tại không có App Group truy cập được nên chưa thể dùng worse_query không cần VPN/pairing. Hãy ký lại bằng profile có App Group hợp lệ và giữ quyền App Group khi ký ESign."
         case .targetNotFound(let path):
             return "Đường dẫn mục tiêu không tồn tại trên thiết bị: \(path)"
         case .dlopenOrSymbolsFailed:
@@ -51,7 +51,7 @@ public enum WorseQueryError: LocalizedError {
         case .containerDiscoveryFailed(let bundleID):
             return "Chưa xác minh được thư mục dữ liệu của \(bundleID) trong phạm vi dò hiện tại (WQ02). Xem nhật ký đọc định danh; kết quả này không chứng minh ứng dụng chưa được cài."
         case .discoveryInProgress:
-            return "Astra đang dò thư mục dữ liệu cho một thao tác khác. Hãy chờ thao tác đó hoàn tất rồi thử lại."
+            return "NovaX đang dò thư mục dữ liệu cho một thao tác khác. Hãy chờ thao tác đó hoàn tất rồi thử lại."
         case .preparationRequired:
             return "Chưa chuẩn bị xong quyền truy cập ứng dụng. Hãy hoàn tất màn hình chuẩn bị trước khi bật chức năng."
         case .nativeException:
@@ -83,14 +83,14 @@ public final class WorseQueryHelper {
 
     /// Danh sách các App Group định danh dự phòng
     public static let candidateAppGroups: [String] = {
-        var groups = AstraSignedApplicationGroups()
+        var groups = NovaXSignedApplicationGroups()
         if let bundleID = Bundle.main.bundleIdentifier, !bundleID.isEmpty {
             groups.append("group.\(bundleID)")
         }
         groups.append(contentsOf: [
             "group.com.novax.app",
             "group.cc.forcequit.worse-query",
-            "group.com.astra.app"
+            "group.com.novax.app"
         ])
         return Array(NSOrderedSet(array: groups)) as? [String] ?? groups
     }()
@@ -149,7 +149,7 @@ public final class WorseQueryHelper {
     }
 
     static var preparationContext: String {
-        "OS build=\(AppInfo.osBuild)\nSigned App Groups=\(AstraSignedApplicationGroups().joined(separator: ", "))\nCandidates=\(candidateAppGroups.joined(separator: ", "))"
+        "OS build=\(AppInfo.osBuild)\nSigned App Groups=\(NovaXSignedApplicationGroups().joined(separator: ", "))\nCandidates=\(candidateAppGroups.joined(separator: ", "))"
     }
 
     static func preparationDiagnostics() throws -> String {
@@ -178,7 +178,7 @@ public final class WorseQueryHelper {
             reports.append("SELECTED writable_group=\(group)")
             return reports.joined(separator: "\n")
         }
-        reports.append("Không có App Group nào vượt qua kiểm tra ghi/symlink. Hãy ký lại Astra bằng profile cấp App Group tương ứng; chỉ thêm tên group vào IPA không tự cấp quyền truy cập.")
+        reports.append("Không có App Group nào vượt qua kiểm tra ghi/symlink. Hãy ký lại NovaX bằng profile cấp App Group tương ứng; chỉ thêm tên group vào IPA không tự cấp quyền truy cập.")
         throw WorseQueryError.localFilesystemFailure(reports.joined(separator: "\n"))
     }
 

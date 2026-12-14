@@ -210,7 +210,7 @@ enum SignedReleaseIntegrity {
         store(.notConfigured)
         return .notConfigured
 #else
-        guard Bundle.main.url(forResource: "Astra", withExtension: "release") != nil else {
+        guard Bundle.main.url(forResource: "NovaX", withExtension: "release") != nil else {
             let result = SignedReleaseCheckResult(enforced: true, mask: 0,
                 releaseID: "", sealDigest: "", issue: .missingSeal)
             store(result)
@@ -263,7 +263,7 @@ enum SignedReleaseIntegrity {
     }
 
     private static func validShape(_ seal: SignedReleaseSeal) -> Bool {
-        seal.protocol == "astra-release-v1"
+        seal.protocol == "novax-release-v1"
             && UUID(uuidString: seal.body.release_id) != nil
             && (1...128).contains(seal.body.sections.count)
             && seal.body.dependencies.count <= 256
@@ -280,7 +280,7 @@ enum SignedReleaseIntegrity {
               let canonical = try? ProtectedArtifactDecoder.canonicalData(object) else { return false }
         return ServerSignatureVerifier.shared.verifyRS256(
             keyID: seal.keyId,
-            signedData: Data("ASTRA-RELEASE-V1\n".utf8) + canonical,
+            signedData: Data("NOVAX-RELEASE-V1\n".utf8) + canonical,
             signatureBase64: seal.signature
         )
     }
@@ -307,7 +307,7 @@ enum SignedReleaseIntegrity {
 
     private static func currentInspection() -> SignedReleaseInspection? {
         guard let executableURL = Bundle.main.executableURL,
-              let sealURL = Bundle.main.url(forResource: "Astra", withExtension: "release"),
+              let sealURL = Bundle.main.url(forResource: "NovaX", withExtension: "release"),
               let executable = try? Data(contentsOf: executableURL, options: .mappedIfSafe),
               let seal = try? Data(contentsOf: sealURL),
               let image = try? SignedReleaseImage.read(executable) else { return nil }

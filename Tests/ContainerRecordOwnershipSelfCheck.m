@@ -11,24 +11,24 @@ static NSString * const canonicalPath = @"/private/var/mobile/Containers/Data/Ap
 static void ensureLaunchServicesLoaded(void) {}
 static NSDictionary *installedAppInfo(void) { return fallback ?: @{}; }
 
-@interface AstraCrashFixtureProxy : NSObject
+@interface NovaXCrashFixtureProxy : NSObject
 + (id)applicationProxyForIdentifier:(NSString *)identifier;
 @end
-@implementation AstraCrashFixtureProxy
+@implementation NovaXCrashFixtureProxy
 + (id)applicationProxyForIdentifier:(NSString *)identifier { return nil; }
 @end
 
-@interface AstraCrashFixtureReplacement : NSObject
+@interface NovaXCrashFixtureReplacement : NSObject
 - (NSURL *)dataContainerURL;
 @end
-@implementation AstraCrashFixtureReplacement
+@implementation NovaXCrashFixtureReplacement
 - (NSURL *)dataContainerURL { return [NSURL fileURLWithPath:validPath]; }
 @end
 
-@interface AstraCrashFixtureRecord : NSObject <AstraApplicationRecordInitializing>
+@interface NovaXCrashFixtureRecord : NSObject <NovaXApplicationRecordInitializing>
 - (NSURL *)dataContainerURL;
 @end
-@implementation AstraCrashFixtureRecord
+@implementation NovaXCrashFixtureRecord
 - (instancetype)initWithBundleIdentifier:(NSString *)identifier
                         allowPlaceholder:(BOOL)allowPlaceholder
                                    error:(NSError *__autoreleasing *)error {
@@ -41,7 +41,7 @@ static NSDictionary *installedAppInfo(void) { return fallback ?: @{}; }
         if (error) *error = [NSError errorWithDomain:@"fixture" code:404 userInfo:nil];
         return nil;
     }
-    if (mode == 2) return (id)[AstraCrashFixtureReplacement new];
+    if (mode == 2) return (id)[NovaXCrashFixtureReplacement new];
     if (mode == 3) @throw [NSException exceptionWithName:@"FixtureFailure" reason:@"missing record" userInfo:nil];
     return self;
 }

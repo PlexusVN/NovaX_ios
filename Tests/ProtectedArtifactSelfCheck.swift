@@ -15,6 +15,9 @@ final class CertPinningDelegate: NSObject, URLSessionTaskDelegate {
 
 final class NetworkSecurityGuard {
     static let shared = NetworkSecurityGuard()
+    static func requireNoSystemProxy() throws {}
+    static func hasExplicitSystemProxy() -> Bool { false }
+    func observePathChanges(_ onChange: @escaping @Sendable () -> Void) {}
     func probeConnection() async -> NetworkProbeResult { .unavailable("No network in offline self-check") }
 }
 
@@ -193,7 +196,7 @@ struct ProtectedArtifactSelfCheck {
         try checkDownloadRouteContract()
         try checkRequestRegistry()
         try await checkNetworkGate()
-        print("Astra security self-check: \(checks) checks passed")
+        print("NovaX security self-check: \(checks) checks passed")
     }
 
     static func checkResponseEnvelope() throws {
@@ -213,13 +216,13 @@ struct ProtectedArtifactSelfCheck {
             "expires_ms": 1_730_000_060_000 as Int64,
             "payload_sha256": SHA256.hash(data: payload).map { String(format: "%02x", $0) }.joined(),
             "payload_b64": payload.base64EncodedString(), "signature": ""]
-        let unsigned = try JSONDecoder().decode(AstraServerEnvelope.self, from: json(object))
+        let unsigned = try JSONDecoder().decode(NovaXServerEnvelope.self, from: json(object))
         guard let signature = SecKeyCreateSignature(privateKey, .rsaSignatureMessagePKCS1v15SHA256,
                 Data(verifier.canonicalEnvelopeString(unsigned).utf8) as CFData, nil) else {
             throw SelfCheckFailure.failed("fixture RSA signature")
         }
         object["signature"] = (signature as Data).base64EncodedString()
-        let valid = try JSONDecoder().decode(AstraServerEnvelope.self, from: json(object))
+        let valid = try JSONDecoder().decode(NovaXServerEnvelope.self, from: json(object))
         try require(verifier.verifyEnvelope(envelope: valid, expectedNonce: nonce,
             expectedPurpose: "test-response", payloadData: payload, now: now), "valid response RSA signature")
         try require(!verifier.verifyEnvelope(envelope: valid, expectedNonce: "",
@@ -231,7 +234,7 @@ struct ProtectedArtifactSelfCheck {
         try require(!verifier.verifyEnvelope(envelope: valid, expectedNonce: nonce,
             expectedPurpose: "test-response", payloadData: payload, now: now.addingTimeInterval(60)), "response expiry rejected")
         object["signature"] = "invalid base64"
-        let malformed = try JSONDecoder().decode(AstraServerEnvelope.self, from: json(object))
+        let malformed = try JSONDecoder().decode(NovaXServerEnvelope.self, from: json(object))
         try require(!verifier.verifyEnvelope(envelope: malformed, expectedNonce: nonce,
             expectedPurpose: "test-response", payloadData: payload, now: now), "malformed signature fails closed")
     }

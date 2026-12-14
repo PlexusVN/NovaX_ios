@@ -13,7 +13,7 @@ extension Color {
     }
 }
 
-// MARK: - 2026 Astra Gaming Theme
+// MARK: - 2026 NovaX Gaming Theme
 // Một palette xanh chàm - tím - hồng dùng thống nhất toàn ứng dụng.
 
 enum AppTheme {
@@ -642,26 +642,20 @@ struct SplashBackdrop: View {
     }
 }
 
-struct AstraDeveloperContact: Identifiable {
+struct NovaXDeveloperContact: Identifiable {
     let id: String
     let name: String
     let initials: String
     let telegram: String
 }
 
-enum AstraDeveloperDirectory {
-    static let contacts: [AstraDeveloperContact] = [
-        AstraDeveloperContact(
+enum NovaXDeveloperDirectory {
+    static let contacts: [NovaXDeveloperContact] = [
+        NovaXDeveloperContact(
             id: "minh-khai",
             name: "Minh Khải",
             initials: "MK",
             telegram: "@trnmnhkh"
-        ),
-        AstraDeveloperContact(
-            id: "son-dev",
-            name: "Sơn Dev",
-            initials: "SD",
-            telegram: "@Sondevv"
         )
     ]
 
@@ -683,7 +677,7 @@ enum AstraDeveloperDirectory {
 struct DeveloperContactsList: View {
     var body: some View {
         VStack(spacing: 15) {
-            ForEach(Array(AstraDeveloperDirectory.contacts.enumerated()), id: \.element.id) { index, developer in
+            ForEach(Array(NovaXDeveloperDirectory.contacts.enumerated()), id: \.element.id) { index, developer in
                 VStack(spacing: 12) {
                     HStack(spacing: 12) {
                         ZStack {
@@ -716,7 +710,7 @@ struct DeveloperContactsList: View {
 
                     Button {
                         Haptics.light()
-                        AstraDeveloperDirectory.openTelegram(developer.telegram)
+                        NovaXDeveloperDirectory.openTelegram(developer.telegram)
                     } label: {
                         Label("Mở Telegram", systemImage: "paperplane.fill")
                             .font(.system(size: 12, weight: .semibold))
@@ -739,7 +733,7 @@ struct DeveloperContactsList: View {
                     .buttonStyle(GamingPressButtonStyle(scale: 0.985))
                 }
 
-                if index < AstraDeveloperDirectory.contacts.count - 1 {
+                if index < NovaXDeveloperDirectory.contacts.count - 1 {
                     Rectangle()
                         .fill(Color(hex: 0x1E3A5F).opacity(0.8))
                         .frame(height: 1)

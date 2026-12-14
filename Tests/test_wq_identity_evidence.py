@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class IdentityEvidenceChecks(unittest.TestCase):
     def test_actual_identity_evidence(self):
         native = shutil.which('swiftc')
-        distro = os.environ.get('ASTRA_SWIFT_WSL_DISTRIBUTION')
+        distro = os.environ.get('NOVAX_SWIFT_WSL_DISTRIBUTION')
         if native:
             compiler, translate = [native], str
             execute = lambda path: [str(path)]
@@ -28,7 +28,7 @@ class IdentityEvidenceChecks(unittest.TestCase):
                 return '/mnt/' + value[0].lower() + value[2:]
             execute = lambda path: ['wsl', '-d', distro, '--', translate(path)]
         else:
-            self.skipTest('requires Swift; ASTRA_SWIFT_WSL_DISTRIBUTION enables Windows checks')
+            self.skipTest('requires Swift; NOVAX_SWIFT_WSL_DISTRIBUTION enables Windows checks')
         store = (ROOT / 'ThreeOneOSFive/helpers/ContainerStore.swift').read_text(encoding='utf-8')
         models = (ROOT / 'ThreeOneOSFive/helpers/PatchProjectModels.swift').read_text(encoding='utf-8')
         evidence = store.split('// BEGIN CONTAINER IDENTITY EVIDENCE', 1)[1].split('// END CONTAINER IDENTITY EVIDENCE', 1)[0]

@@ -267,8 +267,8 @@ struct FeaturePatchOperationProgress: Equatable, Sendable {
             case .decode: return "Đang kiểm tra dữ liệu chức năng…"
             case .target: return "Đang kiểm tra chức năng…"
             case .access: return "Đang kiểm tra kết nối và quyền truy cập…"
-            case .write: return "Đang hoàn tất. Vui lòng giữ Astra hoạt động."
-            case .restore: return "Đang tắt chức năng. Vui lòng giữ Astra hoạt động."
+            case .write: return "Đang hoàn tất. Vui lòng giữ NovaX hoạt động."
+            case .restore: return "Đang tắt chức năng. Vui lòng giữ NovaX hoạt động."
             }
         }
         var canCancel: Bool { self != .write && self != .restore }
@@ -397,16 +397,6 @@ final class FeaturePatchService: ObservableObject {
 
     private let baseURL = AppSecurityConfiguration.apiOrigin
 
-    private let pinnedSession: URLSession = {
-        let config = URLSessionConfiguration.ephemeral
-        config.httpShouldSetCookies = false
-        config.httpCookieAcceptPolicy = .never
-        config.timeoutIntervalForRequest = 15
-        return URLSession(configuration: config,
-                          delegate: CertPinningDelegate.shared,
-                          delegateQueue: nil)
-    }()
-
     private let cacheDir: URL = {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
@@ -490,7 +480,7 @@ final class FeaturePatchService: ObservableObject {
             }
         }
         try? FileManager.default.removeItem(at: metadataCacheURL)
-        let staging = FileManager.default.temporaryDirectory.appendingPathComponent("AstraProtectedStaging", isDirectory: true)
+        let staging = FileManager.default.temporaryDirectory.appendingPathComponent("NovaXProtectedStaging", isDirectory: true)
         try? FileManager.default.removeItem(at: staging)
     }
 
@@ -707,7 +697,7 @@ final class FeaturePatchService: ObservableObject {
 
         let data = try await ProtectedDownloadService.shared.download(patch, auth: auth)
         do {
-            var dir = FileManager.default.temporaryDirectory.appendingPathComponent("AstraProtectedStaging", isDirectory: true)
+            var dir = FileManager.default.temporaryDirectory.appendingPathComponent("NovaXProtectedStaging", isDirectory: true)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
                 attributes: [.protectionKey: FileProtectionType.complete])
             var values = URLResourceValues(); values.isExcludedFromBackup = true
@@ -989,7 +979,11 @@ final class FeaturePatchService: ObservableObject {
         } else if DevicePatchService.recordedApplicationState(projectID: validProjectID) != .off {
             throw PatchRestoreError.missingReceipt
         }
-        if WorseQueryHelper.isAvailable && WorseQueryHelper.isScopeSupported(for: destURL.path) {
+        if ExploitSupportPolicy.currentEffectiveAccessProvider == .hotdog && HotdogHelper.isScopeSupported(for: destURL.path) {
+            try? HotdogHelper.withSandboxAccess(for: destURL.path) {
+                try FileManager.default.removeItem(at: destURL)
+            }
+        } else if WorseQueryHelper.isAvailable && WorseQueryHelper.isScopeSupported(for: destURL.path) {
             try? WorseQueryHelper.removeItem(at: destURL.path)
         } else {
             try? FileManager.default.removeItem(at: destURL)
@@ -1227,6 +1221,43 @@ final class FeaturePatchService: ObservableObject {
         }
     }
 
+    /// Revoking access tears down this download's own socket/session. Register
+    /// before the final generation check so a concurrent revocation either
+    /// fails that check or permanently invalidates this session before dispatch.
+    private func downloadCatalogImage(_ remoteURL: URL) async throws -> (Data, URLResponse) {
+        try await AppIntegrityRuntime.shared.requireAllowed(force: true)
+        try NetworkSecurityGuard.requireNoSystemProxy()
+        let generation = try await NetworkAccessGate.shared.requireAllowed()
+        let config = URLSessionConfiguration.ephemeral
+        config.httpShouldSetCookies = false
+        config.httpCookieAcceptPolicy = .never
+        config.urlCredentialStorage = nil
+        config.urlCache = nil
+        config.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        config.timeoutIntervalForRequest = 15
+        config.timeoutIntervalForResource = 30
+        let session = URLSession(configuration: config,
+                                 delegate: CertPinningDelegate.shared, delegateQueue: nil)
+        let notifications = NotificationCenter.default
+        let observer = notifications.addObserver(forName: .novaxNetworkAccessInvalidated,
+            object: nil, queue: nil) { _ in session.invalidateAndCancel() }
+        defer {
+            notifications.removeObserver(observer)
+            session.invalidateAndCancel()
+        }
+        try Task.checkCancellation()
+        try NetworkAccessGate.shared.validateGeneration(generation)
+        try NetworkSecurityGuard.requireNoSystemProxy()
+        let result = try await withTaskCancellationHandler(operation: {
+            try await session.data(from: remoteURL)
+        }, onCancel: { session.invalidateAndCancel() })
+        try Task.checkCancellation()
+        try await AppIntegrityRuntime.shared.requireAllowed(force: true)
+        try NetworkSecurityGuard.requireNoSystemProxy()
+        try NetworkAccessGate.shared.validateGeneration(generation)
+        return result
+    }
+
     func downloadCategoryImageIfNeeded(_ category: PatchCategory, force: Bool = false) async {
         guard !category.imageUrl.isEmpty else { return }
         let localURL = localCategoryImageURL(for: category.id)
@@ -1247,7 +1278,7 @@ final class FeaturePatchService: ObservableObject {
 
         guard let remoteURL = fullImageURL(for: category.imageUrl) else { return }
         do {
-            let (data, response) = try await pinnedSession.data(from: remoteURL)
+            let (data, response) = try await downloadCatalogImage(remoteURL)
             guard !Task.isCancelled, let http = response as? HTTPURLResponse,
                   (200..<300).contains(http.statusCode), data.count <= 8 * 1024 * 1024 else { return }
             let decoded = await Task.detached(priority: .utility) { () -> UIImage? in
@@ -1262,7 +1293,7 @@ final class FeaturePatchService: ObservableObject {
                 print("[FeaturePatch] category image downloaded & cached: \(category.name) (ID: \(category.id))")
             }
         } catch {
-            print("[FeaturePatch] category image download error for \(category.name): \(error)")
+            print("[FeaturePatch] category image unavailable (IM01)")
         }
     }
 
@@ -1286,7 +1317,7 @@ final class FeaturePatchService: ObservableObject {
 
         guard let remoteURL = fullImageURL(for: patch.imageUrl) else { return }
         do {
-            let (data, response) = try await pinnedSession.data(from: remoteURL)
+            let (data, response) = try await downloadCatalogImage(remoteURL)
             guard !Task.isCancelled, let http = response as? HTTPURLResponse,
                   (200..<300).contains(http.statusCode), data.count <= 8 * 1024 * 1024 else { return }
             let decoded = await Task.detached(priority: .utility) { () -> UIImage? in
@@ -1301,7 +1332,7 @@ final class FeaturePatchService: ObservableObject {
                 print("[FeaturePatch] patch image downloaded & cached: \(patch.name) (ID: \(patch.id))")
             }
         } catch {
-            print("[FeaturePatch] patch image download error for \(patch.name): \(error)")
+            print("[FeaturePatch] patch image unavailable (IM02)")
         }
     }
 
@@ -1350,7 +1381,7 @@ final class FeaturePatchService: ObservableObject {
 
     private func ensureNativeSession(auth: AuthManager, force: Bool = false) async throws {
         guard auth.authState == .verified, !auth.licenseKey.isEmpty else {
-            throw NovaXControlError.message("Vui lòng đăng nhập Astra trước")
+            throw NovaXControlError.message("Vui lòng đăng nhập NovaX trước")
         }
         if !force,
            !nativeSessionToken.isEmpty,
@@ -1379,7 +1410,7 @@ final class FeaturePatchService: ObservableObject {
             throw NovaXControlError.message("Phản hồi đăng nhập phiên không hợp lệ")
         }
         guard (200..<300).contains(http.statusCode), json["success"] as? Bool == true else {
-            throw NovaXControlError.message(serverMessage(from: data, fallback: "Không thể tạo phiên Astra"))
+            throw NovaXControlError.message(serverMessage(from: data, fallback: "Không thể tạo phiên NovaX"))
         }
 
         let code = json["code"] as? String ?? ""
@@ -1393,7 +1424,7 @@ final class FeaturePatchService: ObservableObject {
         let message = "true|\(code)|\(responseKey)|\(type)|\(expiresAt)|\(sessionToken)|\(sessionExpires)|\(serverTime)"
         let expectedHMAC = HMACUtils.compute(key: novaProductSecret, message: message)
         guard !sessionToken.isEmpty, !receivedHMAC.isEmpty, receivedHMAC == expectedHMAC else {
-            throw NovaXControlError.message("Chữ ký phiên Astra không hợp lệ")
+            throw NovaXControlError.message("Chữ ký phiên NovaX không hợp lệ")
         }
 
         nativeSessionToken = sessionToken
@@ -1828,7 +1859,7 @@ final class FeaturePatchService: ObservableObject {
             throw ProtectedDownloadError.invalidResponse
         }
         var directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("AstraProtectedStaging", isDirectory: true)
+            .appendingPathComponent("NovaXProtectedStaging", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
             attributes: [.protectionKey: FileProtectionType.complete])
         var values = URLResourceValues()
@@ -1867,7 +1898,7 @@ final class FeaturePatchService: ObservableObject {
         guard !isNativeInjecting else { throw NovaXControlError.message("Đang có thao tác ghi dữ liệu. Vui lòng chờ.") }
         guard auth.authState == .verified else { throw FeaturePatchError.notAuthenticated }
         guard ExploitSupportPolicy.currentStorageMode != .unsupported else {
-            throw NovaXControlError.message("Phiên bản iOS này không nằm trong danh sách hỗ trợ ghi file của Astra.")
+            throw NovaXControlError.message("Phiên bản iOS này không nằm trong danh sách hỗ trợ ghi file của NovaX.")
         }
         let authRevision = auth.authenticationRevision
         isNativeInjecting = true
@@ -1875,19 +1906,22 @@ final class FeaturePatchService: ObservableObject {
         defer { isNativeInjecting = false; patchStepMessage = "" }
         try await requireSecureControlNetwork()
 
-        let useAirLift = StorageEngineCoordinator.shared.isAirLiftActive
+        let effectiveProvider = ExploitSupportPolicy.currentEffectiveAccessProvider
+        let useAirLift = ExploitSupportPolicy.currentEffectiveStorageMode == .airLift
         let destinationDirectory: URL
         if useAirLift {
             patchStepMessage = "Đang xác định thư mục \(variant.shortTitle)..."
             destinationDirectory = try await Self.airLiftCodePatchDirectory(variant: variant)
-        } else if ExploitSupportPolicy.currentAccessProvider == .worseQuery {
-            guard WorseQueryHelper.isAvailable else { throw WorseQueryError.appGroupUnavailable }
+        } else if effectiveProvider == .worseQuery || effectiveProvider == .hotdog {
+            if effectiveProvider == .worseQuery {
+                guard WorseQueryHelper.isAvailable else { throw WorseQueryError.appGroupUnavailable }
+            }
             patchStepMessage = "Đang xác định thư mục \(variant.shortTitle)..."
             let bundleID = Self.codePatchBundleID(for: variant)
             let roots = try await DevicePatchService.prepareContainers(bundleIDs: [bundleID])
             guard let root = roots[bundleID] else { throw WorseQueryError.containerDiscoveryFailed(bundleID) }
             destinationDirectory = root.appendingPathComponent(Self.codePatchDirectoryPath, isDirectory: true)
-        } else if ExploitSupportPolicy.currentAccessProvider == .legacy3105,
+        } else if effectiveProvider == .legacy3105,
                   let directDirectory = Self.codePatchDirectory(variant: variant) {
             destinationDirectory = directDirectory
         } else {
@@ -1901,7 +1935,7 @@ final class FeaturePatchService: ObservableObject {
         if defaults.bool(forKey: "codepatch_mod_written_\(variant.rawValue)"),
            let previousName = defaults.string(forKey: "codepatch_file_name_\(variant.rawValue)"),
            previousName != downloaded.fileName {
-            throw NovaXControlError.message("Tên file máy chủ không khớp dữ liệu đang bật. Astra giữ nguyên file hiện tại; cần bản khôi phục đúng tên và đúng phiên bản trước khi thay gói khác.")
+            throw NovaXControlError.message("Tên file máy chủ không khớp dữ liệu đang bật. NovaX giữ nguyên file hiện tại; cần bản khôi phục đúng tên và đúng phiên bản trước khi thay gói khác.")
         }
         let destination = destinationDirectory.appendingPathComponent(downloaded.fileName)
         let fileData = try Data(contentsOf: downloaded.temporaryURL)

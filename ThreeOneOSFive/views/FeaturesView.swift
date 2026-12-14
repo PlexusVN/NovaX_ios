@@ -49,24 +49,6 @@ struct FeaturesView: View {
             .navigationTitle("Chức năng")
             .navigationBarTitleDisplayMode(.inline)
             .tint(AppTheme.gamingBlueBright)
-            .toolbar {
-                if let showSystemDashboard = showSystemDashboard {
-                    ToolbarItem(placement: .navigationBarTrailing) {
-                        Button {
-                            Haptics.soft()
-                            showSystemDashboard.wrappedValue = true
-                        } label: {
-                            Image(systemName: "gearshape.fill")
-                                .font(.system(size: 15, weight: .bold))
-                                .foregroundColor(AppTheme.gamingBlueBright)
-                                .frame(width: 32, height: 32)
-                                .background(Circle().fill(AppTheme.gamingSurface.opacity(0.8)))
-                                .overlay(Circle().stroke(AppTheme.gamingBlueBright.opacity(0.35), lineWidth: 1))
-                                .shadow(color: AppTheme.gamingBlueBright.opacity(0.3), radius: 6)
-                        }
-                    }
-                }
-            }
             .refreshable { await service.syncFromServer(auth: authManager) }
             .onAppear {
                 if !service.categories.contains(where: { $0.id == selectedCategoryID }), let first = service.categories.first {
@@ -513,20 +495,6 @@ struct PatchCardView: View {
                         .font(.system(size: 10, weight: .semibold, design: .rounded))
                 }
                 .foregroundColor(isApplied ? AppTheme.statusSuccess : AppTheme.gamingTextSecondary)
-                if let progress = operationProgress {
-                    Text(progress.message)
-                        .font(.system(size: 10, weight: .medium, design: .rounded))
-                        .foregroundColor(AppTheme.gamingBlueBright)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if progress.canCancel || progress.cancellationPending {
-                        Button(progress.cancellationPending ? "Đang dừng…" : "Hủy thao tác") {
-                            service.cancelPatchOperation(identity: patch.downloadIdentity)
-                        }
-                        .font(.system(size: 10, weight: .semibold, design: .rounded))
-                        .foregroundColor(AppTheme.gamingTextSecondary)
-                        .disabled(progress.cancellationPending)
-                    }
-                }
                 if isRecoveryPending {
                     Button("Thử hoàn tất") { togglePatch(restoreOnly: true) }
                         .font(.system(size: 10, weight: .semibold, design: .rounded))
@@ -717,11 +685,11 @@ struct PatchCardView: View {
                 let diagnosticMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
                 let supportCode = (error as? PatchOperationError)?.stage.rawValue
                 let shortMsg = wasCancelled ? "Thao tác đã dừng."
-                    : "Chưa thể hoàn tất thao tác. Hãy giữ Astra hoạt động rồi thử lại."
+                    : "Chưa thể hoàn tất thao tác. Hãy giữ NovaX hoạt động rồi thử lại."
                         + (supportCode.map { " Mã hỗ trợ: \($0)." } ?? "")
 
                 var fullLog = """
-                Astra Error · \(targetIsApplied ? "Tắt chức năng thất bại" : "Bật chức năng thất bại")
+                NovaX Error · \(targetIsApplied ? "Tắt chức năng thất bại" : "Bật chức năng thất bại")
                 Chức năng: \(patch.name)
                 Target: \(patch.artifactVariant ?? "default")
                 ID: \(patch.id)

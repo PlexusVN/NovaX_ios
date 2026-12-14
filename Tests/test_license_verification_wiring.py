@@ -16,7 +16,7 @@ class LicenseVerificationWiringTests(unittest.TestCase):
         self.assertIn('HMACUtils.compute', source)
         self.assertEqual(source.count('AppSecurityConfiguration.apiOrigin'), 2)
         self.assertEqual(source.count('AppSecurityConfiguration.productSecret'), 2)
-        self.assertNotIn('AstraServerTrust', source)
+        self.assertNotIn('NovaXServerTrust', source)
         monitor = source.split('private func reVerify()')[1]
         transient = monitor.split('if httpResp.statusCode == 429')[1].split('guard let json')[0]
         self.assertIn('return .networkError', transient)
@@ -39,7 +39,7 @@ class LicenseVerificationWiringTests(unittest.TestCase):
         project = (ROOT / 'ThreeOneOSFive.xcodeproj/project.pbxproj').read_text(encoding='utf-8')
         self.assertEqual(re.findall(r'CURRENT_PROJECT_VERSION = (\d+);', project), [build, build])
         workflow = (ROOT / '.github/workflows/build.yml').read_text(encoding='utf-8')
-        self.assertIn('Astra-Unsigned-IPA-' + info['CFBundleShortVersionString'] + '-' + build, workflow)
+        self.assertIn('NovaX-Unsigned-IPA-' + info['CFBundleShortVersionString'] + '-' + build, workflow)
         self.assertIn('CFBundleVersion\' "$APP_NAME/Info.plist")" = "' + build + '"', workflow)
         self.assertNotIn('CFBundleVersion\' "$APP_NAME/Info.plist")" = "16"', workflow)
 

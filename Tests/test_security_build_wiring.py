@@ -7,7 +7,7 @@ import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-TRUST = 'ThreeOneOSFive/helpers/AstraServerTrust.swift'
+TRUST = 'ThreeOneOSFive/helpers/NovaXServerTrust.swift'
 
 
 class SecurityBuildWiringTests(unittest.TestCase):
@@ -22,15 +22,21 @@ class SecurityBuildWiringTests(unittest.TestCase):
             self.assertTrue((ROOT / source).is_file(), source)
             self.assertNotRegex((ROOT / source).read_text(encoding='utf-8'), r'(?m)^import UIKit\b')
 
-    def test_compiled_ios_trust_checks_system_trust_and_the_configured_pin(self):
+    def test_compiled_ios_trust_requires_standard_tls_and_pin(self):
         source = (ROOT / 'ThreeOneOSFive/views/SecurityUtils.swift').read_text(encoding='utf-8')
-        trust = source.split('enum AstraServerTrust {')[1].split('final class CertPinningDelegate')[0]
+        trust = source.split('enum NovaXServerTrust {')[1].split('final class CertPinningDelegate')[0]
         self.assertIn('SecTrustEvaluateWithError(trust, &trustError)', trust)
-        self.assertIn('AppSecurityConfiguration.tlsCertificatePins', trust)
-        self.assertIn('if leafCertificatePins.contains(pin) { return true }', trust)
-        self.assertTrue(trust.rstrip().endswith('return false\n    }\n}'))
+        self.assertLess(trust.index('SecTrustEvaluateWithError'),
+                        trust.index('leafCertificatePins.contains(pin)'))
+        self.assertNotIn('authAndDataProtectionOnly', trust)
+        delegate = source.split('final class CertPinningDelegate')[1].split('private final class ProxyProbeDelegate')[0]
+        self.assertNotIn('authAndDataProtectionOnly', delegate)
+        self.assertNotIn('.performDefaultHandling', delegate)
+        self.assertIn('guard NovaXServerTrust.accepts', delegate)
+        self.assertIn('NovaXServerTrust.protectedHost', delegate)
+        self.assertIn('completionHandler(nil)', delegate)
         self.assertNotRegex((ROOT / 'Tests/ProtectedArtifactSelfCheck.swift').read_text(encoding='utf-8'),
-                            r'\b(?:enum|class|struct) AstraServerTrust\b')
+                            r'\b(?:enum|class|struct) NovaXServerTrust\b')
 
     def test_actual_tls_delegate_is_in_the_ios_sources_build_phase(self):
         project = (ROOT / 'ThreeOneOSFive.xcodeproj/project.pbxproj').read_text(encoding='utf-8')
@@ -42,7 +48,7 @@ class SecurityBuildWiringTests(unittest.TestCase):
         phase = project.split('/* Begin PBXSourcesBuildPhase section */')[1].split(
             '/* End PBXSourcesBuildPhase section */')[0]
         self.assertIn(build[1] + ',', phase)
-        self.assertNotIn('AstraServerTrust.swift in Sources', phase)
+        self.assertNotIn('NovaXServerTrust.swift in Sources', phase)
 
     def test_moving_trust_preserves_the_host_origin_and_leaf_pin(self):
         source = (ROOT / TRUST).read_text(encoding='utf-8')

@@ -1,12 +1,12 @@
 #include "IntegrityAnchor.h"
 
-#define ASTRA_HASH_PREFIX "ASTRA_HASH_MARKER:"
+#define NOVAX_HASH_PREFIX "NOVAX_HASH_MARKER:"
 
 __attribute__((used, visibility("hidden")))
-static const char kAstraIntegrityAnchor[] =
-    ASTRA_HASH_PREFIX
+static const char kNovaXIntegrityAnchor[] =
+    NOVAX_HASH_PREFIX
     "0000000000000000000000000000000000000000000000000000000000000000";
 
-const char *AstraExpectedTextHash(void) {
-    return kAstraIntegrityAnchor + (sizeof(ASTRA_HASH_PREFIX) - 1);
+const char *NovaXExpectedTextHash(void) {
+    return kNovaXIntegrityAnchor + (sizeof(NOVAX_HASH_PREFIX) - 1);
 }

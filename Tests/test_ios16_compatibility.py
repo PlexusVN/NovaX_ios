@@ -86,11 +86,11 @@ class NativeCompatibilityTests(unittest.TestCase):
         self.assertEqual(macho(members[0][1])[0], (2, (16, 0, 0)))
 
     def app(self, minimum=16, private_weak=True, plist_min='16.0'):
-        target = self.root / 'Astra.app'; target.mkdir(exist_ok=True)
+        target = self.root / 'NovaX.app'; target.mkdir(exist_ok=True)
         (target / 'Info.plist').write_bytes(plistlib.dumps({
-            'CFBundleExecutable': 'Astra', 'MinimumOSVersion': plist_min}))
+            'CFBundleExecutable': 'NovaX', 'MinimumOSVersion': plist_min}))
         symbol = ('_IOSurfacePrefetchPages', 1, 0x40 if private_weak else 0)
-        (target / 'Astra').write_bytes(object_file(minimum, symbols=(symbol,), filetype=2))
+        (target / 'NovaX').write_bytes(object_file(minimum, symbols=(symbol,), filetype=2))
         return target
 
     def test_final_ipa_cannot_hide_newer_binary_behind_plist_min16(self):
@@ -150,9 +150,9 @@ class BuildWiringTests(unittest.TestCase):
         timer = timer.split('private nonisolated static func')[0]
         self.assertNotIn('ffiWorkState.end()', timer)
         self.assertEqual(source.count('self.ffiWorkState.end()'), 1)
-        self.assertIn('Astra.AirLift.FindContainer", timeout: 135', source)
-        self.assertIn('Astra.AirLift.Write", timeout: 195', source)
-        self.assertIn('Astra.AirLift.Canary", timeout: 195', source)
+        self.assertIn('NovaX.AirLift.FindContainer", timeout: 135', source)
+        self.assertIn('NovaX.AirLift.Write", timeout: 195', source)
+        self.assertIn('NovaX.AirLift.Canary", timeout: 195', source)
         write = source.split('private func writeDirectory(')[1].split('private func runBlocking')[0]
         self.assertIn('al_exploit_write_dir(', write)
         self.assertIn('IntegrityCommitBarrier.withCommit', write)

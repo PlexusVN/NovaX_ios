@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 struct ContainerScanProgressView: View {
     @Environment(\.dismiss) private var dismiss
@@ -23,7 +24,7 @@ struct ContainerScanProgressView: View {
                         .foregroundColor(AppTheme.gamingBlueBright)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(title).font(.title3.bold())
-                        Text("Astra · Chuẩn bị chức năng")
+                        Text("NovaX · Chuẩn bị chức năng")
                             .font(.caption).foregroundColor(AppTheme.gamingTextSecondary)
                     }
                     Spacer()
@@ -32,8 +33,8 @@ struct ContainerScanProgressView: View {
                 Text(preparationError != nil || state.phase == .failed
                      ? "Chưa thể hoàn tất. Hãy thử lại sau giây lát."
                      : preparationReady || state.phase == .resolved
-                     ? "Astra đã sẵn sàng. Bạn có thể tiếp tục."
-                     : "Vui lòng giữ Astra ở màn hình này trong lúc chuẩn bị.")
+                     ? "NovaX đã sẵn sàng. Bạn có thể tiếp tục."
+                     : "Vui lòng giữ NovaX ở màn hình này trong lúc chuẩn bị.")
                     .font(.subheadline).foregroundColor(AppTheme.gamingTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if state.total > 0 {
@@ -110,12 +111,12 @@ struct ContainerScanProgressView: View {
     private var title: String {
         if isPreparation {
             if preparationReady { return "Đã chuẩn bị xong iOS \(AppInfo.versionTuple.major)" }
-            if isPreparing { return progress.cancelPending ? "Đang dừng chuẩn bị" : "Đang chuẩn bị Astra" }
+            if isPreparing { return progress.cancelPending ? "Đang dừng chuẩn bị" : "Đang chuẩn bị NovaX" }
             if preparationError != nil { return "Chưa chuẩn bị xong" }
-            return "Chuẩn bị Astra"
+            return "Chuẩn bị NovaX"
         }
         switch state.phase {
-        case .idle: return "Chuẩn bị Astra"
+        case .idle: return "Chuẩn bị NovaX"
         case .scanning: return progress.cancelPending ? "Đang dừng chuẩn bị" : "Đang chuẩn bị chức năng"
         case .resolved: return "Đã sẵn sàng"
         case .failed: return "Chưa hoàn tất chuẩn bị"
@@ -129,6 +130,7 @@ struct IOS27PreparationView: View {
     @ObservedObject var preparation: IOS27ContainerPreparation
     @ObservedObject var auth: AuthManager
     @ObservedObject private var progress = ContainerScanProgress.shared
+    @State private var showCarrierPicker = false
 
     private var isPreparing: Bool { preparation.state == .idle || preparation.state == .preparing }
     private var isReady: Bool { preparation.state == .ready }
@@ -144,8 +146,8 @@ struct IOS27PreparationView: View {
                             .overlay(RoundedRectangle(cornerRadius: 21, style: .continuous)
                                 .stroke(AppTheme.gamingBorderGradient, lineWidth: 1))
                             .shadow(color: AppTheme.gamingBlue.opacity(0.20), radius: 28, y: 8)
-                            .accessibilityLabel("Astra")
-                        Text("ASTRA")
+                            .accessibilityLabel("NovaX")
+                        Text("NOVAX")
                             .font(.system(size: 13, weight: .semibold)).tracking(5)
                             .foregroundColor(AppTheme.gamingTextSecondary)
                     }
@@ -154,7 +156,7 @@ struct IOS27PreparationView: View {
                         Text(isReady ? "Đã sẵn sàng cho \(platformLabel)" : isPreparing ? "Đang chuẩn bị cho \(platformLabel)" : "Chưa thể hoàn tất chuẩn bị")
                             .font(.system(size: 24, weight: .bold))
                             .multilineTextAlignment(.center)
-                        Text(isReady ? "Astra đã sẵn sàng. Bạn có thể tiếp tục." : isPreparing ? "Vui lòng giữ Astra ở màn hình này." : "Hãy thử lại hoặc gửi thông tin lỗi để được hỗ trợ.")
+                        Text(isReady ? "NovaX đã sẵn sàng. Bạn có thể tiếp tục." : isPreparing ? "Vui lòng giữ NovaX ở màn hình này." : "Hãy thử lại hoặc gửi thông tin lỗi để được hỗ trợ.")
                             .font(.subheadline)
                             .foregroundColor(AppTheme.gamingTextSecondary)
                             .multilineTextAlignment(.center)
@@ -200,13 +202,20 @@ struct IOS27PreparationView: View {
         }
         .onChange(of: preparation.failure) { failure in
             guard let failure, !failure.isEmpty else { return }
-            let fullLog = "Astra · Chuẩn bị \(platformLabel)\n\(failure)\n\n\(progress.shareText)"
+            let fullLog = "NovaX · Chuẩn bị \(platformLabel)\n\(failure)\n\n\(progress.shareText)"
             ClientErrorReporter.shared.report(
                 key: auth.licenseKey,
                 action: "Chuẩn bị \(platformLabel)",
                 message: failure,
                 fullLog: fullLog
             )
+        }
+        .sheet(isPresented: $showCarrierPicker) {
+            HotdogCarrierFolderPicker { url in
+                if let url, HotdogHelper.setCarrierURL(url) {
+                    Task { await preparation.prepareIfNeeded(force: true) }
+                }
+            }
         }
     }
 
@@ -248,6 +257,39 @@ struct IOS27PreparationView: View {
             }
             .buttonStyle(GamingPressButtonStyle())
 
+            if !isReady && ExploitSupportPolicy.currentEffectiveAccessProvider == .hotdog && !HotdogHelper.hasCarrier {
+                Button("Chọn thư mục carrier (Trên iPhone)") {
+                    showCarrierPicker = true
+                }
+                .font(.subheadline.weight(.medium))
+                .foregroundColor(AppTheme.gamingBlueBright)
+            }
+        }
+    }
+}
+
+private struct HotdogCarrierFolderPicker: UIViewControllerRepresentable {
+    let onPick: (URL?) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onPick: onPick) }
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: false)
+        picker.allowsMultipleSelection = false
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let onPick: (URL?) -> Void
+        init(onPick: @escaping (URL?) -> Void) { self.onPick = onPick }
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            onPick(urls.first)
+        }
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            onPick(nil)
         }
     }
 }

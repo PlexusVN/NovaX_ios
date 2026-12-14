@@ -21,12 +21,12 @@ static int fixture_open(const char *, int, ...);
 #undef dlsym
 #undef open
 
-bool AstraUses3105ContainerAccess(void) { return false; }
+bool NovaXUses3105ContainerAccess(void) { return false; }
 
 static const uint64_t rawFlags = 0x100000000ULL;
 static const uint64_t leaseFlags = 0x900000000ULL;
-static NSString *targetID = @"com.astra.fixture.target";
-static NSString *groupID = @"group.astra.fixture.target";
+static NSString *targetID = @"com.novax.fixture.target";
+static NSString *groupID = @"group.novax.fixture.target";
 static const char *dataRoot = "/var/mobile/Containers/Data/Application/AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA";
 static const char *canonicalRoot = "/private/var/mobile/Containers/Data/Application/AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA";
 static const char *groupRoot = "/var/mobile/Containers/Shared/AppGroup/BBBBBBBB-BBBB-BBBB-BBBB-BBBBBBBBBBBB";
@@ -295,7 +295,7 @@ int main(void) {
             requireClean(2, @"lease exception");
         }
 
-        NSArray *invalid = @[@"", @".", @"..", @"com.astra/invalid", @"com.astra\ninvalid",
+        NSArray *invalid = @[@"", @".", @"..", @"com.novax/invalid", @"com.novax\ninvalid",
             [@"a" stringByPaddingToLength:256 withString:@"a" startingAtIndex:0]];
         for (NSString *identifier in invalid) {
             resetFixture(); error = nil;

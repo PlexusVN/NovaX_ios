@@ -21,11 +21,11 @@ class ContainerRecordOwnershipTests(unittest.TestCase):
                          'requires macOS Objective-C Foundation/ARC')
     def test_actual_resolver_initializer_failure_success_and_replacement(self):
         source = (ROOT / 'ThreeOneOSFive/helpers/AppIconHelper.m').read_text(encoding='utf-8')
-        protocol = re.search(r'@protocol AstraApplicationRecordInitializing .*?@end', source, re.S)
+        protocol = re.search(r'@protocol NovaXApplicationRecordInitializing .*?@end', source, re.S)
         self.assertIsNotNone(protocol)
         resolver = extract_function(source, 'NSString * _Nullable containerPathForBundleID(')
-        resolver = resolver.replace('@"LSApplicationProxy"', '@"AstraCrashFixtureProxy"')
-        resolver = resolver.replace('@"LSApplicationRecord"', '@"AstraCrashFixtureRecord"')
+        resolver = resolver.replace('@"LSApplicationProxy"', '@"NovaXCrashFixtureProxy"')
+        resolver = resolver.replace('@"LSApplicationRecord"', '@"NovaXCrashFixtureRecord"')
         validation = extract_function(source, 'static NSString *applicationDataContainerPath(')
         fixture = (ROOT / 'Tests/ContainerRecordOwnershipSelfCheck.m').read_text(encoding='utf-8')
         prefix = '#import <Foundation/Foundation.h>\n#import <objc/message.h>\n'
@@ -55,7 +55,7 @@ class ContainerRecordOwnershipTests(unittest.TestCase):
             old_call = ('id record = ((id (*)(id, SEL, id, BOOL, id*))objc_msgSend)'
                         '([recordClass alloc], initSel, bundleID, NO, &err);')
             broken, count = re.subn(
-                r'id record = \[\(id<AstraApplicationRecordInitializing>\)\[recordClass alloc\]\s*'
+                r'id record = \[\(id<NovaXApplicationRecordInitializing>\)\[recordClass alloc\]\s*'
                 r'initWithBundleIdentifier:bundleID allowPlaceholder:NO error:&err\];',
                 old_call, body)
             self.assertEqual(count, 1)

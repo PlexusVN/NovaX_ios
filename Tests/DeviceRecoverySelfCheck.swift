@@ -42,7 +42,7 @@ struct DeviceRecoverySelfCheck {
         let otherBinding = DeviceIdentityService.binding(forLicense: "RECOVERY-SELF-CHECK-B")
         let hwid = "10000000-0000-4000-8000-000000000001"
         let otherHWID = "10000000-0000-4000-8000-000000000002"
-        let prefix = "astra.identity.v3.\(binding)."
+        let prefix = "novax.identity.v3.\(binding)."
         let activeTag = prefix + "active_generation_v1"
         let pendingTag = prefix + "pending_recovery_v1"
         let store = RecoveryMemoryStore()

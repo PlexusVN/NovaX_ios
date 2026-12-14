@@ -21,7 +21,7 @@ struct ProtectedDownloadSelfCheck {
         SHA256.hash(data: value).map { String(format: "%02x", $0) }.joined()
     }
     static func manifest() -> [String: Any] {
-        ["protocol": "astra-artifact-v1", "type": "manifest", "algorithm": "RS256",
+        ["protocol": "novax-artifact-v1", "type": "manifest", "algorithm": "RS256",
          "keyId": "public-test-only", "signature": "fixture-signature-not-used-by-boundary-double",
          "body": ["artifactId": artifactID, "releaseId": artifactID, "releaseVersion": 1,
             "variant": variant, "kind": "package", "fileName": "protected.3105",

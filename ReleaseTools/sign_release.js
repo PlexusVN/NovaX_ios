@@ -15,6 +15,6 @@ process.stdin.on('end',()=>{
  const privateKey=crypto.createPrivateKey(fs.readFileSync(privatePath));
  const actual=crypto.createHash('sha256').update(crypto.createPublicKey(privateKey).export({format:'der',type:'pkcs1'})).digest('hex');
  if(actual!==fingerprint)throw Error('release_signer_mismatch');
- const signature=crypto.sign('RSA-SHA256',Buffer.from('ASTRA-RELEASE-V1\n'+canonical(body)),privateKey).toString('base64');
- process.stdout.write(JSON.stringify({protocol:'astra-release-v1',keyId:keyID,body,signature}));
+ const signature=crypto.sign('RSA-SHA256',Buffer.from('NOVAX-RELEASE-V1\n'+canonical(body)),privateKey).toString('base64');
+ process.stdout.write(JSON.stringify({protocol:'novax-release-v1',keyId:keyID,body,signature}));
 });

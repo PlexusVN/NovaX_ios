@@ -95,7 +95,7 @@ enum PatchProjectLibrary {
     }
 
     /// A portable backup contains original bytes and journals only. The archive
-    /// is password encrypted and must be saved outside Astra before uninstalling.
+    /// is password encrypted and must be saved outside NovaX before uninstalling.
     static func exportRecovery(projectID: UUID, password: String) throws -> URL {
         let root = try backupRootURL()
         guard let receipt = PatchTransaction.latestReceipt(projectID: projectID, backupRoot: root) else {
@@ -134,10 +134,10 @@ enum PatchProjectLibrary {
         let status = salt.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, 32, $0.baseAddress!) }
         guard status == errSecSuccess else { throw PatchEngineStateError.invalidRecord }
         let key = try recoveryKey(password: password, salt: salt)
-        let sealed = try AES.GCM.seal(payload, using: key, authenticating: Data("astra-recovery-v1".utf8))
+        let sealed = try AES.GCM.seal(payload, using: key, authenticating: Data("novax-recovery-v1".utf8))
         guard let ciphertext = sealed.combined else { throw PatchEngineStateError.invalidRecord }
         let envelope = try PropertyListEncoder().encode(RecoveryEnvelope(schema: 1, salt: salt, ciphertext: ciphertext))
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Astra-Recovery-\(projectID.uuidString).astrabackup")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("NovaX-Recovery-\(projectID.uuidString).novaxbackup")
         try envelope.write(to: url, options: [.atomic, .completeFileProtection])
         return url
     }
@@ -167,7 +167,7 @@ enum PatchProjectLibrary {
         guard envelope.schema == 1 else { throw PatchEngineStateError.invalidRecord }
         let key = try recoveryKey(password: password, salt: envelope.salt)
         let plaintext = try AES.GCM.open(AES.GCM.SealedBox(combined: envelope.ciphertext), using: key,
-            authenticating: Data("astra-recovery-v1".utf8))
+            authenticating: Data("novax-recovery-v1".utf8))
         guard plaintext.count <= maximumRecoveryBytes * 2 else { throw PatchEngineStateError.invalidRecord }
         let payload = try PropertyListDecoder().decode(RecoveryPayload.self, from: plaintext)
         guard payload.schema == 1, !payload.files.isEmpty, payload.files.count <= 4098 else { throw PatchEngineStateError.invalidRecord }

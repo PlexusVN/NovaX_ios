@@ -8,7 +8,7 @@ import Foundation
             return 42
         }
         precondition(value == 42)
-        for event in ["AstraNetworkAccessInvalidated", "AstraAuthenticationInvalidated"] {
+        for event in ["NovaXNetworkAccessInvalidated", "NovaXAuthenticationInvalidated"] {
             do {
                 _ = try await DirectPatchExecutor.run(validation: {}) {
                     precondition(!Thread.isMainThread)

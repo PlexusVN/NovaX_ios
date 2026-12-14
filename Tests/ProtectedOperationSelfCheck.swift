@@ -20,10 +20,10 @@ struct ProtectedOperationSelfCheck {
         try require(SideloadSecurityPolicy.confirmedJailbreakEvidence(
             ["rootless_jb_root", "jailbreak_package_manager", "binary_text_unreadable"])
             == ["jailbreak_package_manager", "rootless_jb_root"], "two independent jailbreak families")
-        for path in ["/private/var/containers/Bundle/Shadow.app/Astra",
+        for path in ["/private/var/containers/Bundle/Shadow.app/NovaX",
                      "/System/Library/PrivateFrameworks/Shadow.framework/Shadow",
                      "/System/Library/Frameworks/LibertyUI.framework/LibertyUI",
-                     "/private/var/containers/Bundle/Astra.app/Astra"] {
+                     "/private/var/containers/Bundle/NovaX.app/NovaX"] {
             try require(SideloadSecurityPolicy.instrumentationImage(path) == nil, "no folder substring false positive")
         }
         try require(SideloadSecurityPolicy.instrumentationImage("/app/Frameworks/FridaGadget.dylib") != nil,

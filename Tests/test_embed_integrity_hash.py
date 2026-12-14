@@ -12,7 +12,7 @@ SPEC.loader.exec_module(MODULE)
 
 
 def fixture() -> bytes:
-    text = b"\x01\x02\x03\x04astra-text-section"
+    text = b"\x01\x02\x03\x04novax-text-section"
     text_offset = 32 + 72 + 80
     command_size = 72 + 80
     header = struct.pack("<IiiIIIII", MODULE.MH_MAGIC_64, 0x0100000C, 0, 2, 1, command_size, 0, 0)
@@ -30,7 +30,7 @@ def fixture() -> bytes:
 class IntegrityHashTests(unittest.TestCase):
     def test_embed_and_verify(self):
         with tempfile.TemporaryDirectory() as directory:
-            path = pathlib.Path(directory) / "Astra"
+            path = pathlib.Path(directory) / "NovaX"
             path.write_bytes(fixture())
             digest = MODULE.embed(path)
             self.assertEqual(MODULE.verify(path), digest)
@@ -38,7 +38,7 @@ class IntegrityHashTests(unittest.TestCase):
 
     def test_text_tamper_fails(self):
         with tempfile.TemporaryDirectory() as directory:
-            path = pathlib.Path(directory) / "Astra"
+            path = pathlib.Path(directory) / "NovaX"
             path.write_bytes(fixture())
             MODULE.embed(path)
             blob = bytearray(path.read_bytes())
@@ -50,7 +50,7 @@ class IntegrityHashTests(unittest.TestCase):
 
     def test_resigning_area_does_not_change_text_hash(self):
         with tempfile.TemporaryDirectory() as directory:
-            path = pathlib.Path(directory) / "Astra"
+            path = pathlib.Path(directory) / "NovaX"
             path.write_bytes(fixture())
             digest = MODULE.embed(path)
             with path.open("ab") as handle:

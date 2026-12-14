@@ -11,7 +11,7 @@ import Foundation
             PatchRule(bundleID:"com.fixture.app",relativePath:"b/file",replacementFilename:"file",replacementData:Data([2]))])
     }
     @MainActor static func main() async throws {
-        let root=FileManager.default.temporaryDirectory.appendingPathComponent("astra-engine-"+UUID().uuidString)
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent("novax-engine-"+UUID().uuidString)
         try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
         defer { try? FileManager.default.removeItem(at:root) }
         func setup() { Fixture.reset(root.appendingPathComponent(UUID().uuidString)) }
@@ -79,7 +79,7 @@ import Foundation
                 authority.authState = .idle
                 authority.authenticationRevision &+= 1
                 if revokeByNotification {
-                    NotificationCenter.default.post(name: Notification.Name("AstraAuthenticationInvalidated"), object: nil)
+                    NotificationCenter.default.post(name: Notification.Name("NovaXAuthenticationInvalidated"), object: nil)
                 }
             }
             let operationID = try await PatchFilesystemGate.shared.acquire()

@@ -22,7 +22,7 @@ enum Calls {
     static var lsAvailable = true
     static func reset() {
         events = []; mcmAvailable = true; mcmRoot = root; mcmLeaseActive = false; cachedRootExists = false; lsAvailable = true
-        UserDefaults.standard.removeObject(forKey:"astra.resolved_container.com.example.game")
+        UserDefaults.standard.removeObject(forKey:"novax.resolved_container.com.example.game")
         IOS27ContainerSession.root = nil
     }
 }
@@ -84,22 +84,22 @@ func log(_ text: String) {}
         for version in [(16,7,16),(17,7,9),(18,7,1),(26,6,1)] {
             AppInfo.versionTuple = version; AppInfo.osBuild = "fixture"
             Calls.reset(); Calls.cachedRootExists = true
-            UserDefaults.standard.set(Calls.root, forKey:"astra.resolved_container.\(id)")
+            UserDefaults.standard.set(Calls.root, forKey:"novax.resolved_container.\(id)")
             let cached = try ContainerStore.resolveAppContainerForPatch(bundleID:id)
             precondition(cached == Calls.root && Calls.mcmLeaseActive,
                          "cached UUID was treated as an active process lease on iOS \(version)")
             precondition(Calls.events == ["MHA-C2"], "cache stat bypassed fresh MHA-C2: \(Calls.events)")
             Calls.reset(); Calls.cachedRootExists = true; Calls.mcmRoot = Calls.freshRoot
-            UserDefaults.standard.set(Calls.root, forKey:"astra.resolved_container.\(id)")
+            UserDefaults.standard.set(Calls.root, forKey:"novax.resolved_container.\(id)")
             let updated = try ContainerStore.resolveAppContainerForPatch(bundleID:id)
             precondition(updated == Calls.freshRoot && Calls.mcmLeaseActive, "stale UUID overrode authoritative MCM root")
-            precondition(UserDefaults.standard.string(forKey:"astra.resolved_container.\(id)") == Calls.freshRoot,
+            precondition(UserDefaults.standard.string(forKey:"novax.resolved_container.\(id)") == Calls.freshRoot,
                          "fresh MCM root was not persisted")
             precondition(Calls.events == ["MHA-C2"], "stale path was trusted before MCM")
         }
         AppInfo.versionTuple = (16,7,16); AppInfo.osBuild = "fixture"
         Calls.reset(); Calls.cachedRootExists = true; Calls.mcmAvailable = false
-        UserDefaults.standard.set(Calls.root, forKey:"astra.resolved_container.\(id)")
+        UserDefaults.standard.set(Calls.root, forKey:"novax.resolved_container.\(id)")
         let fallback = try ContainerStore.resolveAppContainerForPatch(bundleID:id)
         precondition(fallback == Calls.root && !Calls.mcmLeaseActive, "failed MCM was falsely marked activated")
         precondition(Calls.events == ["MHA-C2","stat-cache"], "legacy cache fallback skipped MCM attempt")
@@ -109,7 +109,7 @@ func log(_ text: String) {}
                   (27,2,0,"24B5084k"),(27,2,0,"24B5089g"),(27,2,0,"24B5099f"),(27,2,0,"")] {
             AppInfo.versionTuple = (v.0,v.1,v.2); AppInfo.osBuild = v.3
             Calls.reset(); Calls.cachedRootExists = true
-            UserDefaults.standard.set(Calls.root, forKey:"astra.resolved_container.\(id)")
+            UserDefaults.standard.set(Calls.root, forKey:"novax.resolved_container.\(id)")
             do { _ = try ContainerStore.resolveAppContainerForPatch(bundleID:id); preconditionFailure("preparation bypassed") }
             catch WorseQueryError.preparationRequired {}
             precondition(Calls.events == ["prepared-root"])
@@ -122,7 +122,7 @@ func log(_ text: String) {}
                   (25,0,0,""),(27,2,1,"24B5099f"),(27,3,0,"")] {
             AppInfo.versionTuple = (v.0,v.1,v.2); AppInfo.osBuild = v.3
             Calls.reset(); Calls.cachedRootExists = true
-            UserDefaults.standard.set(Calls.root, forKey:"astra.resolved_container.\(id)")
+            UserDefaults.standard.set(Calls.root, forKey:"novax.resolved_container.\(id)")
             precondition(ContainerStore.resolveAppContainerPath(bundleID:id) == nil)
             do { _ = try ContainerStore.resolveAppContainerForPatch(bundleID:id); preconditionFailure("non-direct route reached 3105") }
             catch WorseQueryError.unsupportedOS {}

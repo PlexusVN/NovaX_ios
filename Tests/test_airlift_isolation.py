@@ -19,7 +19,7 @@ HELPERS = ROOT / 'ThreeOneOSFive/helpers'
 class AirLiftIsolationChecks(unittest.TestCase):
     def test_actual_airlift_entries_and_native_lifetime(self):
         native = shutil.which('swiftc')
-        distro = os.environ.get('ASTRA_SWIFT_WSL_DISTRIBUTION')
+        distro = os.environ.get('NOVAX_SWIFT_WSL_DISTRIBUTION')
         if native:
             compiler, translate = [native], str
             execute = lambda binary: [str(binary)]
@@ -34,7 +34,7 @@ class AirLiftIsolationChecks(unittest.TestCase):
                 return '/mnt/' + value[0].lower() + value[2:]
             execute = lambda binary: ['wsl', '-d', distro, '--', translate(binary)]
         else:
-            self.skipTest('requires Swift; ASTRA_SWIFT_WSL_DISTRIBUTION enables Windows checks')
+            self.skipTest('requires Swift; NOVAX_SWIFT_WSL_DISTRIBUTION enables Windows checks')
 
         client = (HELPERS / 'AirTrafficProtocolClient.swift').read_text(encoding='utf-8')
         pairing = (HELPERS / 'AirLiftPairingManager.swift').read_text(encoding='utf-8')

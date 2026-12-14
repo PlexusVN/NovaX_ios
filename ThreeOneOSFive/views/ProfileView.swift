@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// ProfileView - 2026 enterprise Hồ sơ dễ đọc:
-/// - Hero: logo + Astra + Phiên bản + PREMIUM + status "Hoạt động".
+/// - Hero: logo + NovaX + Phiên bản + PREMIUM + status "Hoạt động".
 /// - License card (key) - nền đen, copy dễ.
 /// - Lưới 2 cột HWID/Ngày/Ngày hết hạn/Loại key/Còn lại (responsive về 1 cột trên màn nhỏ).
 /// - Hàng trạng thái key riêng.
@@ -58,22 +58,6 @@ struct ProfileView: View {
             .navigationTitle("Hồ sơ")
             .navigationBarTitleDisplayMode(.inline)
             .tint(AppTheme.gamingBlueBright)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button {
-                        Haptics.light()
-                        showSystemDashboard?.wrappedValue = true
-                    } label: {
-                        Image(systemName: "gearshape.fill")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(AppTheme.gamingBlueBright)
-                            .frame(width: 32, height: 32)
-                            .background(AppTheme.paperRaised)
-                            .clipShape(Circle())
-                            .overlay(Circle().stroke(AppTheme.gamingBorderGradient.opacity(0.5), lineWidth: 1))
-                    }
-                }
-            }
             .overlay {
                 if showLogoutModal {
                     logoutConfirmModal
@@ -103,7 +87,7 @@ struct ProfileView: View {
                 .shadow(color: Color.black.opacity(0.10), radius: 8, x: 0, y: 4)
 
             VStack(alignment: .leading, spacing: 5) {
-                Text("Astra")
+                Text("NovaX")
                     .font(.system(size: 26, weight: .bold, design: .rounded))
                     .foregroundStyle(AppTheme.gamingAccentGradient)
                     .kerning(-0.6)
@@ -559,7 +543,7 @@ struct ProfileView: View {
                     Text("NHÀ PHÁT TRIỂN")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(AppTheme.gamingText)
-                    Text("Astra Developer")
+                    Text("NovaX Developer")
                         .font(.system(size: 12))
                         .foregroundStyle(AppTheme.grey500)
                 }
@@ -622,7 +606,7 @@ struct ProfileView: View {
                         .foregroundStyle(AppTheme.gamingText)
                         .kerning(-0.45)
 
-                    Text("Phiên license hiện tại sẽ được xóa khỏi Astra và bạn sẽ trở về màn hình nhập key.")
+                    Text("Phiên license hiện tại sẽ được xóa khỏi NovaX và bạn sẽ trở về màn hình nhập key.")
                         .font(.system(size: 14))
                         .foregroundStyle(AppTheme.grey500)
                         .multilineTextAlignment(.center)

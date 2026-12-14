@@ -2,7 +2,7 @@
 //  AirLiftSettingsSection.swift
 //  ThreeOneOSFive
 //
-//  Created by Astra AirLift Integration on 03/10/2026.
+//  Created by NovaX AirLift Integration on 03/10/2026.
 //  UI Components for AirLift & Loopback VPN configuration.
 //
 
@@ -139,7 +139,7 @@ struct AirLiftDashboardCard: View {
                 Task { await pairingManager.pairDirectlyOnDevice() }
             }
         } message: {
-            Text("Mở Cài đặt › Quyền riêng tư & Bảo mật › Chế độ nhà phát triển, chọn Pair with Astra và nhập PIN hiển thị trong ứng dụng.")
+            Text("Mở Cài đặt › Quyền riêng tư & Bảo mật › Chế độ nhà phát triển, chọn Pair with NovaX và nhập PIN hiển thị trong ứng dụng.")
         }
         .task {
             if storageCoordinator.isAirLiftActive {
@@ -324,20 +324,20 @@ struct AirLiftDashboardCard: View {
                     } else {
                         ProgressView().tint(AppTheme.statusInfo).scaleEffect(0.8)
                     }
-                    Text(pairingManager.isBroadcastingBonjour ? "Astra đang chờ ghép đôi" : "Đang chuẩn bị ghép đôi…")
+                    Text(pairingManager.isBroadcastingBonjour ? "NovaX đang chờ ghép đôi" : "Đang chuẩn bị ghép đôi…")
                         .font(.system(size: 11, weight: .bold, design: .monospaced))
                         .foregroundColor(pairingManager.isBroadcastingBonjour ? AppTheme.statusSuccess : AppTheme.statusInfo)
                     Spacer()
                 }
                 if pairingManager.canRetryBonjourAdvertisement {
-                    Button("Phát lại thiết bị Astra") {
+                    Button("Phát lại thiết bị NovaX") {
                         pairingManager.retryBonjourAdvertisement(userInitiated: true)
                     }
                     .font(.system(size: 10, weight: .bold))
                     .foregroundColor(AppTheme.statusInfo)
                 }
                 if !pairingManager.isBackgroundKeepAliveActive {
-                    Text("Không thể bật giữ nền bằng âm thanh. Hãy mở nhanh Chế độ nhà phát triển; nếu Astra biến mất, quay lại app và bấm phát lại.")
+                    Text("Không thể bật giữ nền bằng âm thanh. Hãy mở nhanh Chế độ nhà phát triển; nếu NovaX biến mất, quay lại app và bấm phát lại.")
                         .font(.system(size: 9))
                         .foregroundColor(AppTheme.statusWarning)
                 }
@@ -408,7 +408,7 @@ struct AirLiftDashboardCard: View {
                     Text("LƯU Ý: CHƯA KẾT NỐI WI-FI")
                         .font(.system(size: 10, weight: .black, design: .monospaced))
                         .foregroundColor(AppTheme.statusError)
-                    Text("Apple chỉ hiển thị 'Pair with Astra' khi iPhone đang bật Wi-Fi (hoặc Điểm phát sóng). Nếu dùng 4G, vui lòng bật Wi-Fi.")
+                    Text("Apple chỉ hiển thị 'Pair with NovaX' khi iPhone đang bật Wi-Fi (hoặc Điểm phát sóng). Nếu dùng 4G, vui lòng bật Wi-Fi.")
                         .font(.system(size: 9))
                         .foregroundColor(AppTheme.grey700)
                 }
@@ -430,7 +430,7 @@ struct AirLiftDashboardCard: View {
                 .foregroundColor(AppTheme.statusInfo)
             Text("1. Đảm bảo iPhone đã bật Wi-Fi (hoặc Điểm phát sóng).")
             Text("2. Mở Cài đặt ➔ Quyền riêng tư & Bảo mật ➔ Chế độ nhà phát triển.")
-            Text("3. Tại mục ghép đôi, chọn 'Pair with Astra'.")
+            Text("3. Tại mục ghép đôi, chọn 'Pair with NovaX'.")
             Text("4. Nhập mật mã máy, sau đó nhập mã 6 số ở trên vào ô yêu cầu.")
         }
         .font(.system(size: 10))
@@ -464,7 +464,7 @@ struct AirLiftDashboardCard: View {
                     }
                 } label: {
                     Label(
-                        pairingManager.isPairingHostActive ? "Phát lại Astra" : "Pair trên máy",
+                        pairingManager.isPairingHostActive ? "Phát lại NovaX" : "Pair trên máy",
                         systemImage: "iphone.and.arrow.forward"
                     )
                         .font(.system(size: 11, weight: .bold, design: .rounded))
@@ -544,7 +544,7 @@ struct AirLiftDashboardCard: View {
         if ExploitSupportPolicy.currentPairingMode == .onDeviceOrImportedFile {
             return "iPhone đã hủy ghép đôi trong Cài đặt. Bấm 'Pair trên máy' ở dưới để kết nối lại."
         }
-        return "Cấu hình kết nối đã hết hiệu lực. Hãy tạo cấu hình mới trên máy tính rồi nhập lại vào Astra."
+        return "Cấu hình kết nối đã hết hiệu lực. Hãy tạo cấu hình mới trên máy tính rồi nhập lại vào NovaX."
     }
 
     private var realAirLiftStatusView: some View {
@@ -768,7 +768,7 @@ struct AirLiftDashboardCard: View {
         if !pairingManager.status.isPaired {
             return ExploitSupportPolicy.currentPairingMode == .onDeviceOrImportedFile
                 ? "Thiếu Pairing: Vui lòng bấm Pair trên máy để ghép đôi thiết bị."
-                : "Hãy tạo cấu hình kết nối trên máy tính rồi nhập vào Astra."
+                : "Hãy tạo cấu hình kết nối trên máy tính rồi nhập vào NovaX."
         }
         if !airTrafficClient.engineHealthState.isHealthy {
             return "AirLift chưa phản hồi: Bấm 'LÀM MỚI' ở trên để khởi động lại session."
@@ -911,14 +911,14 @@ struct AirLiftSettingsSection: View {
                             .foregroundStyle(AppTheme.statusInfo)
                             .frame(width: 24)
 
-                        Text(pairingManager.isPairingHostActive ? "Phát lại thiết bị Astra" : "Pair trực tiếp trên iPhone")
+                        Text(pairingManager.isPairingHostActive ? "Phát lại thiết bị NovaX" : "Pair trực tiếp trên iPhone")
                             .foregroundStyle(AppTheme.statusInfo)
                     }
                 }
                 HStack {
                     Text("Ghép đôi thiết bị")
                     Spacer()
-                    Text(pairingManager.isBroadcastingBonjour ? "Astra đang chờ ghép đôi" : "Đang chuẩn bị ghép đôi…")
+                    Text(pairingManager.isBroadcastingBonjour ? "NovaX đang chờ ghép đôi" : "Đang chuẩn bị ghép đôi…")
                         .font(.caption)
                         .multilineTextAlignment(.trailing)
                         .foregroundStyle(pairingManager.isBroadcastingBonjour ? AppTheme.statusSuccess : Color.secondary)
@@ -969,7 +969,7 @@ struct AirLiftSettingsSection: View {
             // 8. Nhãn sẵn sàng cho iOS 27
             airLiftReadinessFormRow
         } footer: {
-            Text("Hãy bật LocalDevVPN và hoàn tất cấu hình kết nối để sử dụng Astra.")
+            Text("Hãy bật LocalDevVPN và hoàn tất cấu hình kết nối để sử dụng NovaX.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
@@ -1009,7 +1009,7 @@ struct AirLiftSettingsSection: View {
         if ExploitSupportPolicy.currentPairingMode == .onDeviceOrImportedFile {
             return "iPhone đã hủy ghép đôi trong Cài đặt. Vui lòng bấm 'Pair trực tiếp trên iPhone' để ghép đôi lại."
         }
-        return "Cấu hình kết nối đã hết hiệu lực. Hãy tạo cấu hình mới trên máy tính rồi nhập lại vào Astra."
+        return "Cấu hình kết nối đã hết hiệu lực. Hãy tạo cấu hình mới trên máy tính rồi nhập lại vào NovaX."
     }
 
     private var realAirLiftStatusFormRow: some View {
@@ -1149,7 +1149,7 @@ struct AirLiftSettingsSection: View {
         if !pairingManager.status.isPaired {
             return ExploitSupportPolicy.currentPairingMode == .onDeviceOrImportedFile
                 ? "Thiếu Pairing: Vui lòng bấm Pair trên máy để ghép đôi thiết bị."
-                : "Hãy tạo cấu hình kết nối trên máy tính rồi nhập vào Astra."
+                : "Hãy tạo cấu hình kết nối trên máy tính rồi nhập vào NovaX."
         }
         if !airTrafficClient.engineHealthState.isHealthy {
             return "AirLift chưa phản hồi: Bấm 'LÀM MỚI' ở trên để khởi động lại session."
@@ -1430,7 +1430,7 @@ struct IOS27PairingSetupView: View {
                 Task { await pairingManager.pairDirectlyOnDevice() }
             }
         } message: {
-            Text("Mở Cài đặt › Quyền riêng tư & Bảo mật › Chế độ nhà phát triển, chọn ghép đôi với Astra rồi nhập mã PIN hiển thị.")
+            Text("Mở Cài đặt › Quyền riêng tư & Bảo mật › Chế độ nhà phát triển, chọn ghép đôi với NovaX rồi nhập mã PIN hiển thị.")
         }
         .task {
             await runComprehensiveCheck()
@@ -1459,10 +1459,10 @@ struct IOS27PairingSetupView: View {
                 .foregroundColor(AppTheme.gamingBlueBright)
 
                 Text(ExploitSupportPolicy.currentPairingMode == .none
-                    ? "Astra đã sẵn sàng và không cần cấu hình kết nối bổ sung."
+                    ? "NovaX đã sẵn sàng và không cần cấu hình kết nối bổ sung."
                     : (ExploitSupportPolicy.currentPairingMode == .onDeviceOrImportedFile
-                        ? "Hoàn thành một lần để Astra có thể sử dụng kết nối an toàn khi áp dụng chức năng."
-                        : "Nhập cấu hình kết nối tạo từ máy tính để hoàn tất thiết lập Astra."))
+                        ? "Hoàn thành một lần để NovaX có thể sử dụng kết nối an toàn khi áp dụng chức năng."
+                        : "Nhập cấu hình kết nối tạo từ máy tính để hoàn tất thiết lập NovaX."))
                     .font(.system(size: 11.5))
                     .foregroundColor(AppTheme.gamingTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1573,7 +1573,7 @@ struct IOS27PairingSetupView: View {
                     .overlay(Capsule().stroke((isStep1Done ? AppTheme.statusSuccess : AppTheme.statusError).opacity(0.3), lineWidth: 1))
             }
 
-            Text("Mở LocalDevVPN, bật kết nối rồi quay lại Astra để kiểm tra trạng thái.")
+            Text("Mở LocalDevVPN, bật kết nối rồi quay lại NovaX để kiểm tra trạng thái.")
                 .font(.system(size: 11))
                 .foregroundColor(AppTheme.gamingTextSecondary)
 
@@ -1673,7 +1673,7 @@ struct IOS27PairingSetupView: View {
                     if ExploitSupportPolicy.currentPairingMode == .onDeviceOrImportedFile {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("1. Mở Cài đặt › Quyền riêng tư & Bảo mật › Chế độ nhà phát triển.")
-                            Text("2. Chọn Astra trong danh sách ghép đôi.")
+                            Text("2. Chọn NovaX trong danh sách ghép đôi.")
                             Text("3. Nhập mã PIN đang hiển thị.")
                         }
                         .font(.system(size: 11))
@@ -1713,7 +1713,7 @@ struct IOS27PairingSetupView: View {
                         }
                     } label: {
                         Label(
-                            pairingManager.isPairingHostActive ? "Phát lại Astra" : "Pair trên máy",
+                            pairingManager.isPairingHostActive ? "Phát lại NovaX" : "Pair trên máy",
                             systemImage: "iphone.and.arrow.forward"
                         )
                         .font(.system(size: 12, weight: .bold))
@@ -1836,7 +1836,7 @@ struct IOS27PairingSetupView: View {
 
     private var step3StatusMessage: String {
         if isStep3Done { return "Kết nối an toàn đã sẵn sàng để sử dụng." }
-        if isComprehensiveChecking { return "Astra đang xác minh kết nối an toàn..." }
+        if isComprehensiveChecking { return "NovaX đang xác minh kết nối an toàn..." }
         if case .error = airTrafficClient.engineHealthState {
             return "Chưa thể xác minh kết nối. Hãy kiểm tra và thử lại."
         }
@@ -1858,7 +1858,7 @@ struct IOS27PairingSetupView: View {
                 HStack(spacing: 8) {
                     Image(systemName: isReadyToProceed ? "arrow.right.circle.fill" : "lock.fill")
                         .font(.system(size: 16, weight: .bold))
-                    Text(isReadyToProceed ? "TIẾP TỤC VÀO ASTRA" : "HOÀN THÀNH 3 BƯỚC ĐỂ TIẾP TỤC")
+                    Text(isReadyToProceed ? "TIẾP TỤC VÀO NOVAX" : "HOÀN THÀNH 3 BƯỚC ĐỂ TIẾP TỤC")
                         .font(.system(size: 14, weight: .bold))
                         .tracking(0.3)
                 }

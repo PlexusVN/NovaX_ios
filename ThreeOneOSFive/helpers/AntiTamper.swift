@@ -67,11 +67,12 @@ public struct SecurityCheckResult: Sendable {
     public let compromisedReasons: [String]
     let mask: Int; let releaseID: String; let sealDigest: String
     let environment: DeviceEnvironmentResult
-    init(mask: Int, releaseID: String = "", sealDigest: String = "", environment: DeviceEnvironmentResult = .unverified) {
+    init(mask: Int, releaseID: String = "", sealDigest: String = "", environment: DeviceEnvironmentResult = .unverified,
+         releaseRequired: Bool = true) {
         self.mask=mask; self.releaseID=releaseID; self.sealDigest=sealDigest
         self.environment=environment
-        isCompromised = mask != 1023 || environment.state == .blocked
-        compromisedReasons = mask != 1023 ? ["integrity_unverified"] : environment.state == .blocked ? ["device_environment_rejected"] : []
+        isCompromised = (releaseRequired && mask != 1023) || environment.state == .blocked
+        compromisedReasons = releaseRequired && mask != 1023 ? ["integrity_unverified"] : environment.state == .blocked ? ["device_environment_rejected"] : []
     }
     var permitsProtectedOperation: Bool { !isCompromised && environment.state == .allowed }
     var reportV2: [String: Any] { ["release_id":releaseID,"seal_digest":sealDigest,"check_mask":mask,"environment":environment.report] }
@@ -85,11 +86,14 @@ public enum AntiTamper {
     private static var latest=SecurityCheckResult(mask:0)
     private static var hasSignal=false
     private static var commitFailure:DeviceEnvironmentResult?
-    public static var hasPendingSecuritySignal: Bool { lock.lock(); defer { lock.unlock() }; return hasSignal }
+    public static var hasPendingSecuritySignal: Bool {
+        guard AppSecurityConfiguration.localIntegrityEnforced || AppSecurityConfiguration.deviceEnvironmentEnforced else { return false }
+        lock.lock(); defer { lock.unlock() }; return hasSignal
+    }
     public static var isPermanentlyLocked: Bool { false }
     static var lastResult: SecurityCheckResult { lock.lock(); defer { lock.unlock() }; return latest }
     @inline(__always) private static func c0(_ seal: ReleaseSeal) -> Bool {
-        seal.protocol == "astra-release-v1" && UUID(uuidString:seal.body.release_id) != nil
+        seal.protocol == "novax-release-v1" && UUID(uuidString:seal.body.release_id) != nil
             && (1...128).contains(seal.body.sections.count) && seal.body.dependencies.count <= 256
             && seal.body.sections.allSatisfy { $0.size > 0 && $0.size <= 128*1024*1024
                 && $0.sha256.range(of:#"^[0-9a-f]{64}$"#,options:.regularExpression) != nil }
@@ -97,7 +101,7 @@ public enum AntiTamper {
     @inline(__always) private static func c1(_ seal: ReleaseSeal, verifier: ServerSignatureVerifier) -> Bool {
         guard let data=try? JSONEncoder().encode(seal.body), let object=try? JSONSerialization.jsonObject(with:data),
               let canonical=try? ProtectedArtifactDecoder.canonicalData(object) else { return false }
-        return verifier.verifyRS256(keyID:seal.keyId,signedData:Data("ASTRA-RELEASE-V1\n".utf8)+canonical,signatureBase64:seal.signature)
+        return verifier.verifyRS256(keyID:seal.keyId,signedData:Data("NOVAX-RELEASE-V1\n".utf8)+canonical,signatureBase64:seal.signature)
     }
     @inline(__always) private static func c2(_ seal: ReleaseSeal, _ value: ReleaseInspection) -> Bool {
         value.bundleID == "com.apple.mobile.MobileHouseArrest" && value.bundleID == seal.body.bundle_id
@@ -157,7 +161,7 @@ public enum AntiTamper {
         return sysctl(&mib,UInt32(mib.count),&info,&size,nil,0) == 0 && (info.kp_proc.p_flag & P_TRACED) != 0
     }
     private static func current() -> ReleaseInspection? {
-        guard let executableURL=Bundle.main.executableURL, let dataURL=Bundle.main.url(forResource:"Astra",withExtension:"release"),
+        guard let executableURL=Bundle.main.executableURL, let dataURL=Bundle.main.url(forResource:"NovaX",withExtension:"release"),
               let bytes=try? Data(contentsOf:executableURL,options:.mappedIfSafe), let data=try? Data(contentsOf:dataURL),
               let image=try? ReleaseImage.read(bytes) else { return nil }
         let attributes=try? FileManager.default.attributesOfItem(atPath:executableURL.path)
@@ -173,21 +177,33 @@ public enum AntiTamper {
             regularExecutable:attributes?[.type] as? FileAttributeType == .typeRegular,memoryTextHash:memoryHash,loadedImages:images,debugger:isDebuggerAttached)
     }
     public static func checkAtLaunch() -> SecurityCheckResult {
-        let image=current().map { inspect($0,verifier:.shared) } ?? SecurityCheckResult(mask:0)
+        guard AppSecurityConfiguration.localIntegrityEnforced || AppSecurityConfiguration.deviceEnvironmentEnforced else { return lastResult }
+        // Runtime protection does not require an IPA seal or distribution Team
+        // ID. Preserve mask=0 when that policy is off; never fabricate a signed
+        // executable measurement for the server.
+        let image=AppSecurityConfiguration.localIntegrityEnforced
+            ? (current().map { inspect($0,verifier:.shared) } ?? SecurityCheckResult(mask:0))
+            : SecurityCheckResult(mask:0)
         let environment=DeviceEnvironmentInspector.inspect()
         lock.lock(); let latched=commitFailure; lock.unlock()
         let result=SecurityCheckResult(mask:image.mask,releaseID:image.releaseID,sealDigest:image.sealDigest,
-                                       environment:latched ?? environment)
+                                       environment:latched ?? environment,
+                                       releaseRequired:AppSecurityConfiguration.localIntegrityEnforced)
         lock.lock(); latest=result; hasSignal = hasSignal || result.isCompromised; lock.unlock()
         return result
     }
     public static func checkAfterLogin() -> SecurityCheckResult { checkAtLaunch() }
     public static func checkBeforePatch() -> Bool {
-        !AppSecurityConfiguration.localIntegrityEnforced || checkAtLaunch().permitsProtectedOperation
+        !(AppSecurityConfiguration.localIntegrityEnforced || AppSecurityConfiguration.deviceEnvironmentEnforced)
+            || checkAtLaunch().permitsProtectedOperation
     }
     @discardableResult public static func periodicCheck() -> SecurityCheckResult { checkAtLaunch() }
-    public static func reportCrackAndLockMachine(reason: String, details: [String:Any]) { lock.lock(); hasSignal=true; lock.unlock() }
+    public static func reportCrackAndLockMachine(reason: String, details: [String:Any]) {
+        guard AppSecurityConfiguration.localIntegrityEnforced || AppSecurityConfiguration.deviceEnvironmentEnforced else { return }
+        lock.lock(); hasSignal=true; lock.unlock()
+    }
     static func recordCommitFailure(_ result:DeviceEnvironmentResult) {
+        guard AppSecurityConfiguration.localIntegrityEnforced || AppSecurityConfiguration.deviceEnvironmentEnforced else { return }
         guard result.state == .blocked else { return }
         lock.lock(); commitFailure=result; hasSignal=true; lock.unlock()
     }
@@ -195,12 +211,16 @@ public enum AntiTamper {
 enum IntegrityCommitBarrier {
     private static let lock=NSLock(); private static var blocked=false; private static var writers=0
     static var count:Int { lock.lock(); defer { lock.unlock() }; return writers }
-    static func block() { lock.lock(); blocked=true; lock.unlock() }
+    static func block() {
+        guard AppSecurityConfiguration.localIntegrityEnforced || AppSecurityConfiguration.deviceEnvironmentEnforced else { return }
+        lock.lock(); blocked=true; lock.unlock()
+    }
     static func requireAllowed() throws {
+        guard AppSecurityConfiguration.localIntegrityEnforced || AppSecurityConfiguration.deviceEnvironmentEnforced else { return }
         lock.lock(); defer { lock.unlock() }; if blocked { throw IntegrityError.invalid }
     }
     static func withCommit<T>(_ action:() throws -> T) throws -> T {
-        if AppSecurityConfiguration.localIntegrityEnforced {
+        if AppSecurityConfiguration.deviceEnvironmentEnforced {
             let measurement=DeviceEnvironmentInspector.commitMeasurement()
             if measurement.state == .blocked {
                 AntiTamper.recordCommitFailure(measurement)
@@ -208,8 +228,11 @@ enum IntegrityCommitBarrier {
                 Task { @MainActor in _ = await AppIntegrityRuntime.shared.verifyNow(force:true) }
                 throw IntegrityError.invalid
             }
+            guard measurement.state == .allowed else { throw IntegrityError.invalid }
         }
-        lock.lock(); if blocked { lock.unlock(); throw IntegrityError.invalid }; writers += 1; lock.unlock()
+        lock.lock()
+        if blocked && (AppSecurityConfiguration.localIntegrityEnforced || AppSecurityConfiguration.deviceEnvironmentEnforced) { lock.unlock(); throw IntegrityError.invalid }
+        writers += 1; lock.unlock()
         defer { lock.lock(); writers -= 1; lock.unlock() }
         return try action()
     }
@@ -230,8 +253,9 @@ enum IntegrityCommitBarrier {
     private let enforcesIntegrity:Bool
     init(inspect:@escaping @Sendable () -> SecurityCheckResult = { AntiTamper.checkAtLaunch() },
          terminate:@escaping @Sendable () -> Void = {},
-         enforcesIntegrity:Bool = AppSecurityConfiguration.localIntegrityEnforced) {
+         enforcesIntegrity:Bool = AppSecurityConfiguration.localIntegrityEnforced || AppSecurityConfiguration.deviceEnvironmentEnforced) {
         self.inspect=inspect; self.terminate=terminate; self.enforcesIntegrity=enforcesIntegrity
+        if !enforcesIntegrity { allowed=true }
     }
     func configureReporter(_ value:@escaping (SecurityCheckResult) async -> Void) { reporter=value }
     func setActive(_ value:Bool) {
@@ -247,9 +271,18 @@ enum IntegrityCommitBarrier {
         polling=Task { [weak self] in
             while !Task.isCancelled {
                 _ = await self?.verifyNow(force:true)
-                do { try await Task.sleep(nanoseconds:5_000_000_000) } catch { return }
+                do { try await Task.sleep(nanoseconds:1_000_000_000) } catch { return }
             }
         }
+    }
+    func runtimeImageDidChange() async {
+        guard enforcesIntegrity, !blocked else { return }
+        // A pending clean snapshot may predate the injected image. Invalidate
+        // that epoch before requesting a new one; don't await its stale result.
+        epoch &+= 1; pending?.task.cancel(); pending=nil; lastCheck=0
+        acceptedResult=nil; allowed=false
+        NotificationCenter.default.post(name:Notification.Name("NovaXNetworkAccessInvalidated"),object:nil)
+        _ = await verifyNow(force:true)
     }
     func verifyNow(force:Bool=false) async -> Bool {
         guard enforcesIntegrity else {
@@ -274,7 +307,7 @@ enum IntegrityCommitBarrier {
         guard result.permitsProtectedOperation else {
             acceptedResult=nil
             allowed=false; failureDetail="Chưa xác minh được môi trường thiết bị. Hãy kiểm tra lại."
-            NotificationCenter.default.post(name:Notification.Name("AstraNetworkAccessInvalidated"),object:nil)
+            NotificationCenter.default.post(name:Notification.Name("NovaXNetworkAccessInvalidated"),object:nil)
             return false
         }
         acceptedResult=result; failureDetail=nil; allowed=true; return true
@@ -287,7 +320,7 @@ enum IntegrityCommitBarrier {
         guard !blocked else { return }; blocked=true; allowed=false; acceptedResult=nil
         failureDetail=result.environment.state == .blocked ? "Thiết bị không đáp ứng yêu cầu bảo mật. Hãy sử dụng thiết bị chưa jailbreak và bản ứng dụng được cung cấp." : IntegrityError.invalid.localizedDescription
         IntegrityCommitBarrier.block()
-        NotificationCenter.default.post(name:Notification.Name("AstraNetworkAccessInvalidated"),object:nil)
+        NotificationCenter.default.post(name:Notification.Name("NovaXNetworkAccessInvalidated"),object:nil)
         let report=reporter
         Task {
             if let report { await report(result) }

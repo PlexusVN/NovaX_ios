@@ -113,14 +113,14 @@ public final class RequestProofService {
             timestamp: timestamp, counter: counter)
 
         request.httpMethod = method
-        request.setValue("2", forHTTPHeaderField: "X-Astra-Protocol")
-        request.setValue(deviceKeyId, forHTTPHeaderField: "X-Astra-Device-Key")
-        request.setValue(sessionId, forHTTPHeaderField: "X-Astra-Session")
-        request.setValue(nonce, forHTTPHeaderField: "X-Astra-Nonce")
-        request.setValue(String(timestamp), forHTTPHeaderField: "X-Astra-Timestamp")
-        request.setValue(String(counter), forHTTPHeaderField: "X-Astra-Counter")
-        request.setValue(bodySha, forHTTPHeaderField: "X-Astra-Body-SHA256")
-        request.setValue(signature, forHTTPHeaderField: "X-Astra-Signature")
+        request.setValue("2", forHTTPHeaderField: "X-NovaX-Protocol")
+        request.setValue(deviceKeyId, forHTTPHeaderField: "X-NovaX-Device-Key")
+        request.setValue(sessionId, forHTTPHeaderField: "X-NovaX-Session")
+        request.setValue(nonce, forHTTPHeaderField: "X-NovaX-Nonce")
+        request.setValue(String(timestamp), forHTTPHeaderField: "X-NovaX-Timestamp")
+        request.setValue(String(counter), forHTTPHeaderField: "X-NovaX-Counter")
+        request.setValue(bodySha, forHTTPHeaderField: "X-NovaX-Body-SHA256")
+        request.setValue(signature, forHTTPHeaderField: "X-NovaX-Signature")
         return nonce
     }
 }

@@ -119,7 +119,7 @@ private struct ProtectedArtifactGrant: Decodable {
 final class ProtectedArtifactDecoder {
     static let shared = ProtectedArtifactDecoder()
     static let maximumArtifactBytes = 50 * 1024 * 1024
-    private static let artifactProtocol = "astra-artifact-v1"
+    private static let artifactProtocol = "novax-artifact-v1"
     private static let wrapAlgorithm = "P256-ECDH-HKDF-SHA256-A256GCM"
     private let verifier: ServerSignatureVerifier
     private let recipientIdentity: () throws -> (id: String, publicKey: Data)
@@ -202,7 +202,7 @@ final class ProtectedArtifactDecoder {
         let shared = try sharedSecret(peer)
         let wrappingKey = shared.hkdfDerivedSymmetricKey(using: SHA256.self,
             salt: try Self.base64(envelope.salt, count: 32),
-            sharedInfo: Data("astra-artifact-v1/device-key-wrap".utf8), outputByteCount: 32)
+            sharedInfo: Data("novax-artifact-v1/device-key-wrap".utf8), outputByteCount: 32)
         do {
             let wrapped = try AES.GCM.SealedBox(
                 nonce: AES.GCM.Nonce(data: Self.base64(envelope.nonce, count: 12)),

@@ -54,22 +54,6 @@ struct GuidesView: View {
             .navigationTitle("Hướng dẫn")
             .navigationBarTitleDisplayMode(.inline)
             .tint(AppTheme.ink)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button {
-                        Haptics.light()
-                        showSystemDashboard = true
-                    } label: {
-                        Image(systemName: "gearshape.fill")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(AppTheme.ink)
-                            .frame(width: 32, height: 32)
-                            .background(AppTheme.paperRaised)
-                            .clipShape(Circle())
-                            .overlay(Circle().stroke(AppTheme.grey200, lineWidth: 1))
-                    }
-                }
-            }
             .refreshable {
                 await guideService.fetchGuides()
             }

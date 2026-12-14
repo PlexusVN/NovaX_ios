@@ -1,4 +1,4 @@
-name: Astra Device Auth Recovery Checks
+name: NovaX Device Auth Recovery Checks
 
 on:
   workflow_dispatch:

@@ -20,6 +20,8 @@
 		3105W001 /* worse_query.m in Sources */ = {isa = PBXBuildFile; fileRef = 3105W011; };
 		3105W002 /* pathleak.m in Sources */ = {isa = PBXBuildFile; fileRef = 3105W013; };
 		3105W003 /* WorseQueryHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105W015; };
+		3105HD01 /* WQHotdog.m in Sources */ = {isa = PBXBuildFile; fileRef = 3105HD11; };
+		3105HD02 /* HotdogHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105HD13; };
 		3105W004 /* ContainerScanProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105W016; };
 		3105W005 /* ContainerScanProgressView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105W017; };
 		3105W006 /* IOS27ContainerPreparation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105W018; };
@@ -100,7 +102,7 @@
 		A57A00000000000000000022 /* ProtectedReleaseLease.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProtectedReleaseLease.swift; sourceTree = "<group>"; };
 		A57A00000000000000000012 /* DeviceEnvironmentInspector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceEnvironmentInspector.swift; sourceTree = "<group>"; };
 		A57A0000000000000000000A /* AppSecurityConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSecurityConfiguration.swift; sourceTree = "<group>"; };
-		3105A010 /* Astra.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Astra.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		3105A010 /* NovaX.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "NovaX.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		3105A020 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
 		3105A021 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		3105A023 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
@@ -112,6 +114,10 @@
 		3105W013 /* pathleak.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = pathleak.m; sourceTree = "<group>"; };
 		3105W014 /* pathleak.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = pathleak.h; sourceTree = "<group>"; };
 		3105W015 /* WorseQueryHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorseQueryHelper.swift; sourceTree = "<group>"; };
+		3105HD11 /* WQHotdog.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = WQHotdog.m; sourceTree = "<group>"; };
+		3105HD12 /* WQHotdog.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = WQHotdog.h; sourceTree = "<group>"; };
+		3105HD13 /* HotdogHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotdogHelper.swift; sourceTree = "<group>"; };
+		3105HD14 /* WQHotdogSupport.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = WQHotdogSupport.h; sourceTree = "<group>"; };
 		3105W016 /* ContainerScanProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContainerScanProgress.swift; sourceTree = "<group>"; };
 		3105W017 /* ContainerScanProgressView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContainerScanProgressView.swift; sourceTree = "<group>"; };
 		3105W018 /* IOS27ContainerPreparation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOS27ContainerPreparation.swift; sourceTree = "<group>"; };
@@ -268,6 +274,9 @@
 				3105A040 /* bad_query.h */,
 				3105W011 /* worse_query.m */,
 				3105W012 /* worse_query.h */,
+				3105HD11 /* WQHotdog.m */,
+				3105HD12 /* WQHotdog.h */,
+				3105HD14 /* WQHotdogSupport.h */,
 				3105W013 /* pathleak.m */,
 				3105W014 /* pathleak.h */,
 				3105A030 /* mcm_bridge.m */,
@@ -309,6 +318,7 @@
 			isa = PBXGroup;
 			children = (
 				3105W015 /* WorseQueryHelper.swift */,
+				3105HD13 /* HotdogHelper.swift */,
 				3105W016 /* ContainerScanProgress.swift */,
 				3105W018 /* IOS27ContainerPreparation.swift */,
 				3105W019 /* DirectPatchExecutor.swift */,
@@ -404,7 +414,7 @@
 			dependencies = (
 			);
 			name = 3105;
-			productName = Astra;
+			productName = NovaX;
 			productReference = 3105A010;
 			productType = "com.apple.product-type.application";
 		};
@@ -487,6 +497,8 @@
 				3105W001 /* worse_query.m in Sources */,
 				3105W002 /* pathleak.m in Sources */,
 				3105W003 /* WorseQueryHelper.swift in Sources */,
+				3105HD01 /* WQHotdog.m in Sources */,
+				3105HD02 /* HotdogHelper.swift in Sources */,
 				3105W004 /* ContainerScanProgress.swift in Sources */,
 				3105W005 /* ContainerScanProgressView.swift in Sources */,
 				3105W006 /* IOS27ContainerPreparation.swift in Sources */,
@@ -581,12 +593,12 @@
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
 				CODE_SIGN_ENTITLEMENTS = ThreeOneOSFive/ThreeOneOSFive.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 43;
+				CURRENT_PROJECT_VERSION = 44;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = ThreeOneOSFive/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = Astra;
+				INFOPLIST_KEY_CFBundleDisplayName = NovaX;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -598,10 +610,10 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.4;
+				MARKETING_VERSION = 4.0;
 				OTHER_LDFLAGS = "-lz -lc++";
 				PRODUCT_BUNDLE_IDENTIFIER = "com.apple.mobile.MobileHouseArrest";
-				PRODUCT_NAME = Astra;
+				PRODUCT_NAME = NovaX;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OBJC_BRIDGING_HEADER = "ThreeOneOSFive/ThreeOneOSFive-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
@@ -616,12 +628,12 @@
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
 				CODE_SIGN_ENTITLEMENTS = ThreeOneOSFive/ThreeOneOSFive.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 43;
+				CURRENT_PROJECT_VERSION = 44;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = ThreeOneOSFive/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = Astra;
+				INFOPLIST_KEY_CFBundleDisplayName = NovaX;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -633,10 +645,10 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.4;
+				MARKETING_VERSION = 4.0;
 				OTHER_LDFLAGS = "-lz -lc++";
 				PRODUCT_BUNDLE_IDENTIFIER = "com.apple.mobile.MobileHouseArrest";
-				PRODUCT_NAME = Astra;
+				PRODUCT_NAME = NovaX;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OBJC_BRIDGING_HEADER = "ThreeOneOSFive/ThreeOneOSFive-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;

@@ -56,10 +56,10 @@ enum SecureAPIError: Error { case invalidEndpoint }
             path: request.url!.path, bodySha256: String(repeating:"a",count:64),
             sessionId: sessionId, deviceKeyId: deviceKeyId, nonce: nonce,
             timestamp: Int64(Date().timeIntervalSince1970 * 1000), counter: 1)
-        request.setValue(nonce,forHTTPHeaderField:"X-Astra-Nonce")
-        request.setValue(deviceKeyId,forHTTPHeaderField:"X-Astra-Device-Key")
-        request.setValue(sessionId,forHTTPHeaderField:"X-Astra-Session")
-        request.setValue(signature,forHTTPHeaderField:"X-Astra-Signature")
+        request.setValue(nonce,forHTTPHeaderField:"X-NovaX-Nonce")
+        request.setValue(deviceKeyId,forHTTPHeaderField:"X-NovaX-Device-Key")
+        request.setValue(sessionId,forHTTPHeaderField:"X-NovaX-Session")
+        request.setValue(signature,forHTTPHeaderField:"X-NovaX-Signature")
         return nonce
     }
 }

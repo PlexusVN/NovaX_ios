@@ -26,7 +26,7 @@ def main():
     p.add_argument('--ipa',type=Path,required=True);p.add_argument('--private-key',type=Path,required=True)
     p.add_argument('--registry',type=Path,required=True)
     p.add_argument('--retire-release', action='append', default=[])
-    p.add_argument('--key-id',default='astra-rsa-2026-11-29')
+    p.add_argument('--key-id',default='novax-rsa-2026-11-29')
     p.add_argument('--expected-fingerprint',default='857ebd78fbb7c9237582f117ca30c946088044f452d2ecb40416b32d728b56e2')
     a=p.parse_args();ipa=a.ipa.resolve();registry=a.registry.resolve()
     if not ipa.is_file() or not a.private_key.is_file():raise ValueError('release_inputs_missing')
@@ -53,8 +53,8 @@ def main():
         staged=ipa.with_suffix('.seal.tmp')
         with zipfile.ZipFile(staged,'w',compression=zipfile.ZIP_DEFLATED)as out:
             for item in z.infolist():
-                if item.filename!=base+'/Astra.release':out.writestr(item,z.read(item))
-            out.writestr(base+'/Astra.release',seal)
+                if item.filename!=base+'/NovaX.release':out.writestr(item,z.read(item))
+            out.writestr(base+'/NovaX.release',seal)
     os.replace(staged,ipa)
     registry.parent.mkdir(parents=True,exist_ok=True);registry.write_text(json.dumps({'releases':releases},indent=2),encoding='utf-8')
     report={'releaseID':body['release_id'],'build':body['build'],'sealDigest':hashlib.sha256(seal).hexdigest(),

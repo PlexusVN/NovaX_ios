@@ -72,7 +72,7 @@ enum ScanFixtureError: LocalizedError {
         precondition(model.snapshot.logs.contains { $0.contains("range 260") })
         precondition(!publishedOffMain, "worker published observable state off the UI thread")
 
-        let history = FileManager.default.temporaryDirectory.appendingPathComponent("astra-scan-fixture-\(UUID()).json")
+        let history = FileManager.default.temporaryDirectory.appendingPathComponent("novax-scan-fixture-\(UUID()).json")
         defer { try? FileManager.default.removeItem(at: history) }
         let durable = ContainerScanProgress(historyURL: history)
         _ = try await Task.detached {

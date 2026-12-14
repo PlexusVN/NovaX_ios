@@ -4,7 +4,7 @@ import Security
 
 // Shared by the iOS app and offline macOS security checks. Keep this file
 // independent of UIKit and application identity/network-session dependencies.
-enum AstraServerTrust {
+enum NovaXServerTrust {
     // Keep the production origin out of the plaintext string table. This is a
     // static-analysis speed bump only; trust still comes from the certificate
     // pin and signed server protocol below.

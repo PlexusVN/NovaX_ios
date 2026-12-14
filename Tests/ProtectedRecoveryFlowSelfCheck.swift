@@ -130,7 +130,7 @@ private final class RecoveryMemoryStore {
             let(memory,old,_,transport,flow)=try fixture()
             let candidate=try old.prepareRecoveryCandidate(installationID:UUID().uuidString.lowercased(),keyID:7,hwid:"hardware-A")
             let candidateID=try candidate.existingInstallationID()!
-            let prefix="astra.identity.v3.\(old.licenseBinding!).generation.\(candidateID)."
+            let prefix="novax.identity.v3.\(old.licenseBinding!).generation.\(candidateID)."
             if corruptSuffix != "missing" { memory.values[prefix+corruptSuffix]=Data([1,2,3]) }
             else { memory.values.removeValue(forKey:prefix+"novax_agreement_software_p256_v2") }
             let before=memory.values

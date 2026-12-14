@@ -3,7 +3,7 @@ import NetworkExtension
 import Network
 import UIKit
 
-/// Trình quản lý DNS tiêu chuẩn doanh nghiệp (Enterprise Grade) cho Astra
+/// Trình quản lý DNS tiêu chuẩn doanh nghiệp (Enterprise Grade) cho NovaX
 /// Đảm bảo tương thích toàn diện từ iOS 16.0 đến iOS 27+
 /// Hỗ trợ chuẩn phương pháp của Apple, phòng ngừa triệt để lỗi permission denied và lỗi lệch trạng thái khi đổi tab
 class NextDNSManager: ObservableObject {
@@ -92,22 +92,23 @@ class NextDNSManager: ObservableObject {
     
     /// Đồng bộ cấu hình DNS do Admin phân phối từ Server Zynox
     func fetchServerConfig() {
-        guard let url = URL(string: "https://zynox.click/api/client/config") else { return }
+        guard let url = URL(string: AppSecurityConfiguration.apiOrigin + "/api/client/config") else { return }
         var request = URLRequest(url: url)
         request.timeoutInterval = 8
         request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         
-        URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
-            guard let data = data,
-                  let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return }
-            
-            if let decoded = try? JSONDecoder().decode(NextDNSConfigResponse.self, from: data),
-               decoded.success,
-               let cfg = decoded.config,
-               let val = cfg["nextdns_config_id"]?.stringValue ?? cfg["dns_config_id"]?.stringValue,
-               !val.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                let cleanID = val.trimmingCharacters(in: .whitespacesAndNewlines)
-                DispatchQueue.main.async {
+        let configRequest = request
+        Task { @MainActor [weak self] in
+            do {
+                let (data, response) = try await SecureAPIClient.shared.data(for: configRequest)
+                guard !Task.isCancelled, (200..<300).contains(response.statusCode),
+                      data.count <= 256 * 1024 else { return }
+                if let decoded = try? JSONDecoder().decode(NextDNSConfigResponse.self, from: data),
+                   decoded.success,
+                   let cfg = decoded.config,
+                   let val = cfg["nextdns_config_id"]?.stringValue ?? cfg["dns_config_id"]?.stringValue,
+                   !val.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    let cleanID = val.trimmingCharacters(in: .whitespacesAndNewlines)
                     let oldID = self?.serverConfigID
                     self?.serverConfigID = cleanID
                     UserDefaults.standard.set(cleanID, forKey: "nextdns_admin_config_id")
@@ -119,8 +120,11 @@ class NextDNSManager: ObservableObject {
                         self.enableDNS(configID: cleanID, useUltraLowLatency: useFast)
                     }
                 }
+            } catch {
+                // Keep the last accepted DNS profile when network/device policy
+                // blocks the fetch. Never retry through an unpinned session.
             }
-        }.resume()
+        }
     }
     
     // MARK: - Quản lý Cấu hình DNS
@@ -264,7 +268,7 @@ class NextDNSManager: ObservableObject {
             dohSettings.serverURL = URL(string: "https://dns.nextdns.io/\(activeID)")
             dohSettings.matchDomains = [""] // Bắt buộc để iOS định tuyến toàn bộ lưu lượng qua NextDNS
             
-            self.manager.localizedDescription = "Astra DNS"
+            self.manager.localizedDescription = "NovaX DNS"
             self.manager.dnsSettings = dohSettings
             
             let rule = NEOnDemandRuleConnect()
@@ -293,7 +297,7 @@ class NextDNSManager: ObservableObject {
                         guard let self = self else { return }
                         let active = self.manager.isEnabled
                         self.needsManualActivation = !active
-                        print("[NextDNS] Đã đăng ký cấu hình Astra DNS vào hệ điều hành.")
+                        print("[NextDNS] Đã đăng ký cấu hình NovaX DNS vào hệ điều hành.")
                         completion?(true)
                     }
                 }
@@ -335,7 +339,7 @@ class NextDNSManager: ObservableObject {
             dohSettings.serverURL = URL(string: baseURL)
             dohSettings.matchDomains = [""] // Bắt buộc để iOS định tuyến toàn bộ lưu lượng
             
-            self.manager.localizedDescription = "Astra DNS"
+            self.manager.localizedDescription = "NovaX DNS"
             self.manager.dnsSettings = dohSettings
             
             let rule = NEOnDemandRuleConnect()
@@ -524,9 +528,9 @@ class NextDNSManager: ObservableObject {
         <plist version="1.0">
         <dict>
             <key>PayloadDisplayName</key>
-            <string>Astra NextDNS (\(activeID))</string>
+            <string>NovaX NextDNS (\(activeID))</string>
             <key>PayloadDescription</key>
-            <string>Cấu hình bảo vệ NextDNS mã hóa DoH chuẩn Apple cho Astra</string>
+            <string>Cấu hình bảo vệ NextDNS mã hóa DoH chuẩn Apple cho NovaX</string>
             <key>PayloadIdentifier</key>
             <string>io.nextdns.\(activeID).profile</string>
             <key>PayloadScope</key>
@@ -589,9 +593,9 @@ class NextDNSManager: ObservableObject {
                     <key>PayloadUUID</key>
                     <string>\(managedUUID)</string>
                     <key>PayloadDisplayName</key>
-                    <string>Astra NextDNS (\(activeID))</string>
+                    <string>NovaX NextDNS (\(activeID))</string>
                     <key>PayloadOrganization</key>
-                    <string>Astra NextDNS Enterprise</string>
+                    <string>NovaX NextDNS Enterprise</string>
                     <key>PayloadVersion</key>
                     <integer>1</integer>
                 </dict>
@@ -601,7 +605,7 @@ class NextDNSManager: ObservableObject {
         """
         
         let tempDir = FileManager.default.temporaryDirectory
-        let fileURL = tempDir.appendingPathComponent("Astra-NextDNS-\(activeID).mobileconfig")
+        let fileURL = tempDir.appendingPathComponent("NovaX-NextDNS-\(activeID).mobileconfig")
         do {
             try profileXML.write(to: fileURL, atomically: true, encoding: .utf8)
             return fileURL

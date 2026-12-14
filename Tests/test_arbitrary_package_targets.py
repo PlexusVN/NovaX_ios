@@ -13,7 +13,7 @@ HELPERS = ROOT / 'ThreeOneOSFive/helpers'
 
 def swift_commands(test):
     compiler = shutil.which('swiftc')
-    distribution = os.environ.get('ASTRA_SWIFT_WSL_DISTRIBUTION')
+    distribution = os.environ.get('NOVAX_SWIFT_WSL_DISTRIBUTION')
     if compiler:
         return [compiler], str, lambda binary: [str(binary)]
     if os.name == 'nt' and distribution:
@@ -24,7 +24,7 @@ def swift_commands(test):
             return '/mnt/' + value[0].lower() + value[2:]
         return ['wsl', '-d', distribution, '--', compiler], translate, lambda binary: [
             'wsl', '-d', distribution, '--', translate(binary)]
-    test.skipTest('requires Swift; ASTRA_SWIFT_WSL_DISTRIBUTION enables Windows checks')
+    test.skipTest('requires Swift; NOVAX_SWIFT_WSL_DISTRIBUTION enables Windows checks')
 
 
 class ArbitraryPackageTargets(unittest.TestCase):
