@@ -255,7 +255,7 @@ final class ProtectedDownloadService: ObservableObject {
         if detachedSession == nil { try authContext?.validate() }
         var request = URLRequest(url: try endpoint(path))
         request.httpMethod = "POST"
-        request.timeoutInterval = path.hasSuffix("/content") ? 120 : 20
+        request.timeoutInterval = (path.hasSuffix("/content") || path == "/api/v2/forge/generate") ? 120 : 20
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("tls-pinned-v1", forHTTPHeaderField: "X-NovaX-Response-Mode")
         // Compatibility hint for clear upgrade errors during signer rotation;
@@ -763,6 +763,81 @@ final class ProtectedDownloadService: ObservableObject {
             await gate.release()
             return true
         } catch { await gate.release(); throw error }
+    }
+
+    func fetchForgeCatalog(auth: AuthManager) async throws -> [String: Any] {
+        let requestedContext = ProtectedAuthContext(auth)
+        await gate.acquire()
+        do {
+            try Task.checkCancellation()
+            try beginOperation(requestedContext)
+            try await ensureSession(auth: auth)
+            try await ensureReleaseLease()
+            let (data, _) = try await post("/api/v2/forge/catalog", body: [:], signed: true, purpose: nil)
+            let response = try dictionary(data)
+            try requireCurrentLicense(auth)
+            guard let catalog = response["catalog"] as? [String: Any] else {
+                throw ProtectedDownloadError.invalidResponse(at: "DL11")
+            }
+            await gate.release()
+            return catalog
+        } catch {
+            recordLocalDownloadIdentityFailure(error, context: requestedContext)
+            await gate.release(); throw error
+        }
+    }
+
+    func generateForgePatch(module: String, options: [String: Any], auth: AuthManager) async throws -> ProtectedCodePatchDownload {
+        let requestedContext = ProtectedAuthContext(auth)
+        await gate.acquire()
+        do {
+            try Task.checkCancellation()
+            try beginOperation(requestedContext)
+            try await ensureSession(auth: auth)
+            try await ensureReleaseLease()
+            let initialLicenseDigest = licenseDigest
+            let (contentData, nonce) = try await post("/api/v2/forge/generate",
+                body: ["module": module, "options": options], signed: true, purpose: nil)
+            let contentTime = lastResponseTime
+            guard contentData.count <= 72 * 1024 * 1024 else { throw ProtectedDownloadError.invalidResponse(at: "DL17") }
+            try requireCurrentLicense(auth)
+            guard let identity, let deviceID = try identity.persistedEnrollmentID() else {
+                throw DeviceIdentityError.identityMissing
+            }
+            try await AppIntegrityRuntime.shared.requireAllowed(force: true)
+            guard let contentTime else { throw ProtectedArtifactError.trustedTimeUnavailable }
+            let envelope = try dictionary(contentData)
+            guard let artifactID = envelope["artifact_id"] as? String, UUID(uuidString: artifactID) != nil,
+                  let grantID = envelope["grant_id"] as? String, UUID(uuidString: grantID) != nil,
+                  let fileHash = envelope["file_hash"] as? String,
+                  let fileSize = envelope["file_size"] as? Int,
+                  let manifestDigest = envelope["manifest_digest"] as? String,
+                  let variant = envelope["variant"] as? String,
+                  let kind = envelope["kind"] as? String,
+                  let fileName = envelope["file_name"] as? String else {
+                throw ProtectedDownloadError.invalidResponse(at: "DL15")
+            }
+            let descriptor = ProtectedArtifactDescriptor(
+                artifactID: artifactID, fileHash: fileHash, fileSize: fileSize,
+                version: 1, manifestDigest: manifestDigest, variant: variant, kind: kind, fileName: fileName
+            )
+            let currentSessionID = sessionID
+            let worker = Task.detached(priority: .userInitiated) {
+                try self.decodeArtifactContent(contentData, descriptor: descriptor,
+                    identity: identity, deviceID: deviceID, sessionID: currentSessionID,
+                    nonce: nonce, grantID: grantID, contentTime: contentTime)
+            }
+            let downloaded = try await withTaskCancellationHandler(operation: { try await worker.value },
+                                                                   onCancel: { worker.cancel() })
+            try await AppIntegrityRuntime.shared.requireAllowed(force: true)
+            try requireCurrentLicense(auth)
+            guard licenseDigest == initialLicenseDigest else { throw FeaturePatchError.notAuthenticated }
+            await gate.release()
+            return downloaded
+        } catch {
+            recordLocalDownloadIdentityFailure(error, context: requestedContext)
+            await gate.release(); throw error
+        }
     }
 
     func downloadCodePatch(variant: GamePatchVariant, kind: FeaturePatchService.CodePatchKind,

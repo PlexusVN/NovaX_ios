@@ -110,22 +110,33 @@ enum DeviceEnvironmentInspector {
         s("L3Zhci9qYi91c3IvbGliL2xpYmVsbGVraXQuZHlsaWI="),
         s("L3Zhci9qYi92YXIvbGliL2Rwa2cvc3RhdHVz"),
         s("L3Zhci9qYi9iYXNlYmluL2phaWxicmVha2Q="),
-        s("L3Zhci9qYi91c3IvYmluL2Rwa2c=")
+        s("L3Zhci9qYi91c3IvYmluL2Rwa2c="),
+        s("L3Zhci9qYi9iYXNlYmluL2xhdW5jaGRob29rLmR5bGli"),
+        s("L3Zhci9qYi9MaWJyYXJ5L01vYmlsZVN1YnN0cmF0ZS9EeW5hbWljTGlicmFyaWVz")
     ]
     private static let pd = [s("L3ByaXZhdGUvdmFyL2xpYi9hcHQ="), s("L3Zhci9saWIvY3lkaWE="),
         s("L3Zhci9qYi9ldGMvYXB0"), s("L3Zhci9qYi92YXIvbGliL2FwdA==")]
     private static let ld = [s("L0xpYnJhcnkvTGF1bmNoRGFlbW9ucy9jb20uc2F1cmlrLkN5ZGlhLlN0YXJ0dXAucGxpc3Q="),
         s("L0xpYnJhcnkvTGF1bmNoRGFlbW9ucy9jb20ub3BlbnNzaC5zc2hkLnBsaXN0")]
     private static let pm = [s("L0FwcGxpY2F0aW9ucy9DeWRpYS5hcHA="), s("L0FwcGxpY2F0aW9ucy9TaWxlby5hcHA="),
-        s("L3Zhci9qYi9BcHBsaWNhdGlvbnMvU2lsZW8uYXBw"), s("L0FwcGxpY2F0aW9ucy9aZWJyYS5hcHA=")]
+        s("L3Zhci9qYi9BcHBsaWNhdGlvbnMvU2lsZW8uYXBw"), s("L0FwcGxpY2F0aW9ucy9aZWJyYS5hcHA="),
+        s("L3Zhci9qYi9BcHBsaWNhdGlvbnMvWmVicmEuYXBw"), s("L3Zhci9qYi9BcHBsaWNhdGlvbnMvQ3lkaWEuYXBw")]
     private static let tweaks = [s("bW9iaWxlc3Vic3RyYXRl"), s("bGlic3Vic3RyYXRl"), s("ZWxsZWtpdA=="),
-        s("bGliaG9va2Vy"), s("c3Vic3RpdHV0ZS1pbnNlcnRlcg=="), s("c3Vic3RyYXRlLWxvYWRlcg==")]
-    private static let instruments = [s("ZnJpZGE="), s("bGliY3ljcmlwdA=="), s("c3Nsa2lsbHN3aXRjaA==")]
+        s("bGliaG9va2Vy"), s("c3Vic3RpdHV0ZS1pbnNlcnRlcg=="), s("c3Vic3RyYXRlLWxvYWRlcg=="),
+        s("dHdlYWtpbmplY3Q="), s("dHdlYWtsb2FkZXI="), s("bGlic3Vic3RpdHV0ZQ=="),
+        s("bGF1bmNoZGhvb2s="), s("cHNwYXduX3BheWxvYWQ=")]
+    private static let instruments = [s("ZnJpZGE="), s("bGliY3ljcmlwdA=="), s("c3Nsa2lsbHN3aXRjaA=="),
+        s("b2JqZWN0aW9u"), s("Y3ljcmlwdA=="), s("Y3luamVjdA=="), s("ZmxleGxvYWRlcg==")]
     private static let jb = s("L3Zhci9qYg==")
     private static let dyldKey = s("RFlMRF9JTlNFUlRfTElCUkFSSUVT")
 
     @inline(__always) private static func q0(_ v: DeviceEnvironmentSnapshot) -> Int { ((v.paths.contains(rf[0]) || v.paths.contains(rf[1])) && v.paths.contains(rf[2])) ? 1 : 0 }
-    @inline(__always) private static func q1(_ v: DeviceEnvironmentSnapshot) -> Int { ((v.paths.contains(rl[0]) && v.paths.contains(rl[1])) || (v.paths.contains(rl[2]) && v.paths.contains(rl[3]))) ? 2 : 0 }
+    @inline(__always) private static func q1(_ v: DeviceEnvironmentSnapshot) -> Int {
+        let hasRootlessCore = (v.paths.contains(rl[0]) && v.paths.contains(rl[1]))
+            || (v.paths.contains(rl[2]) && v.paths.contains(rl[3]))
+            || ((v.paths.contains(rl[4]) || v.paths.contains(rl[5])) && (v.paths.contains(rl[1]) || v.paths.contains(rl[3])))
+        return hasRootlessCore ? 2 : 0
+    }
     @inline(__always) private static func q2(_ v: DeviceEnvironmentSnapshot) -> Int { (v.paths.contains(rf[2]) || pd.prefix(2).contains(where: v.paths.contains)) ? 4 : 0 }
     @inline(__always) private static func q3(_ v: DeviceEnvironmentSnapshot) -> Int { (v.paths.contains(rl[1]) || pd.suffix(2).contains(where: v.paths.contains)) ? 8 : 0 }
     @inline(__always) private static func q4(_ v: DeviceEnvironmentSnapshot) -> Int { ld.contains(where: v.paths.contains) ? 16 : 0 }
@@ -168,7 +179,11 @@ enum DeviceEnvironmentInspector {
         value.debugger = AntiTamper.isDebuggerAttached
         // Resolving a symbol and inspecting its owner avoids decoding ARM/PAC
         // instructions. Unknown/missing owners are not treated as proof of a hook.
-        let symbols = ["lstat", "fstatat", "access", "getenv", "sysctl", "_dyld_image_count", "_dyld_get_image_name"]
+        let symbols = [
+            "lstat", "fstatat", "access", "getenv", "sysctl",
+            "_dyld_image_count", "_dyld_get_image_name",
+            "SecTrustEvaluateWithError", "CFNetworkCopySystemProxySettings"
+        ]
         for symbol in symbols {
             guard let address = dlsym(UnsafeMutableRawPointer(bitPattern: -2), symbol) else { continue }
             var owner = Dl_info()

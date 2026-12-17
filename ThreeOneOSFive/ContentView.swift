@@ -12,6 +12,7 @@ struct ContentView: View {
     @Namespace private var tabAnimationNamespace
     @State private var showLoginSuccessPopup = false
     @State private var showSettings = false
+    @StateObject private var forgeStore = ForgeStudioStore()
 
     init() {
 #if targetEnvironment(simulator)
@@ -22,7 +23,7 @@ struct ContentView: View {
         } else if arguments.contains("--simulate-patch-tab") {
             initialTab = 2
         } else {
-            initialTab = AppSection.features.rawValue
+            initialTab = AppSection.aim.rawValue
         }
         _tabNavigation = State(initialValue: AppTabNavigationState(selectedTab: initialTab))
 #else
@@ -197,6 +198,18 @@ struct ContentView: View {
     @ViewBuilder
     private func sectionContent(_ section: AppSection) -> some View {
         switch section {
+        case .aim:
+            AimForgeTabView(store: forgeStore, showSettings: $showSettings)
+                .environmentObject(authManager)
+        case .shader:
+            ShaderForgeTabView(store: forgeStore, showSettings: $showSettings)
+                .environmentObject(authManager)
+        case .skin:
+            SkinForgeTabView(store: forgeStore, showSettings: $showSettings)
+                .environmentObject(authManager)
+        case .chams:
+            ChamsForgeTabView(store: forgeStore, showSettings: $showSettings)
+                .environmentObject(authManager)
         case .home:
             DashboardView()
         case .files:
@@ -204,9 +217,9 @@ struct ContentView: View {
         case .patches:
             PatchProjectsView()
         case .features:
-            FeaturesView(showSystemDashboard: $showSettings)
+            EmptyView()
         case .guides:
-            GuidesView(showSystemDashboard: $showSettings)
+            EmptyView()
         case .cleaner:
             EmptyView()
         case .wallpapers:
@@ -238,7 +251,7 @@ struct ContentView: View {
     private var selectedVisibleSection: AppSection {
         guard let section = AppSection(rawValue: tabNavigation.selectedTab),
               featureVisibility.isVisible(section) else {
-            return featureVisibility.visibleSections.first ?? .features
+            return featureVisibility.visibleSections.first ?? .aim
         }
         return section
     }
@@ -262,6 +275,10 @@ struct ContentView: View {
 private extension AppSection {
     var titleKey: String {
         switch self {
+        case .aim: return "Aim"
+        case .shader: return "Shader"
+        case .skin: return "Skin"
+        case .chams: return "Chams"
         case .home: return "tab.system"
         case .files: return "tab.files"
         case .patches: return "tab.patches"
@@ -276,6 +293,10 @@ private extension AppSection {
 
     var systemImage: String {
         switch self {
+        case .aim: return "scope"
+        case .shader: return "square.3.layers.3d"
+        case .skin: return "tshirt.fill"
+        case .chams: return "person.crop.circle.badge.checkmark"
         case .home: return "gearshape.2.fill"
         case .files: return "folder.fill"
         case .patches: return "shippingbox.fill"

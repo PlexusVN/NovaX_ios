@@ -838,7 +838,6 @@ struct SplashLoginView: View {
 
                 VStack(spacing: 12) {
                     communityButton(title: "KEY VN STORE HAX", username: "keyvnstorehax")
-                    communityButton(title: "SƠN DEV", username: "Sondevx")
                 }
                 .padding(16)
 

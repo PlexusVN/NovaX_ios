@@ -14,11 +14,15 @@ enum DeviceEnvironmentSelfCheck {
         try expect(DeviceEnvironmentInspector.evaluate(snapshot).state == .blocked, "coherent rootful bootstrap")
         snapshot.paths = ["/var/jb/usr/lib/libellekit.dylib", "/var/jb/var/lib/dpkg/status"]
         try expect(DeviceEnvironmentInspector.evaluate(snapshot).state == .blocked, "coherent rootless bootstrap")
+        snapshot.paths = ["/var/jb/basebin/launchdhook.dylib", "/var/jb/var/lib/dpkg/status"]
+        try expect(DeviceEnvironmentInspector.evaluate(snapshot).state == .blocked, "coherent Dopamine rootless bootstrap")
+        snapshot.paths = ["/var/jb/Applications/Zebra.app"]
+        try expect(DeviceEnvironmentInspector.evaluate(snapshot).state == .allowed, "single rootless package-manager app is not sufficient")
         snapshot.paths = ["/var/jb/var/lib/dpkg/status"]; snapshot.links = ["/var/jb"]
         try expect(DeviceEnvironmentInspector.evaluate(snapshot).state == .blocked, "rootless topology plus package database")
         snapshot = DeviceEnvironmentSnapshot(); snapshot.images = ["/System/Library/Frameworks/Foundation.framework/Foundation", "/App/NovaX.app/Frameworks/AirliftFFI.framework/AirliftFFI"]
         try expect(DeviceEnvironmentInspector.evaluate(snapshot).state == .allowed, "system and AirLift framework remain supported")
-        for name in ["FridaGadget.dylib", "libellekit.dylib", "libhooker.dylib", "MobileSubstrate.dylib", "libcycript.dylib"] {
+        for name in ["FridaGadget.dylib", "libellekit.dylib", "libhooker.dylib", "MobileSubstrate.dylib", "libcycript.dylib", "TweakInject.dylib", "SSLKillSwitch2.dylib", "objection.dylib"] {
             snapshot.images = ["/App/NovaX.app/Frameworks/" + name]
             try expect(DeviceEnvironmentInspector.evaluate(snapshot).state == .blocked, "injected library \(name)")
         }

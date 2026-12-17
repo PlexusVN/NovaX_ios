@@ -1,9 +1,13 @@
 import Foundation
 
 enum AppSection: Int, CaseIterable, Identifiable {
+    case aim
+    case shader
+    case skin
+    case chams
+    case profile
     case features
     case guides
-    case profile
     case dns
     case home
     case files
@@ -47,12 +51,12 @@ struct FeatureVisibility: Equatable {
         AppSection.allCases.filter(isVisible)
     }
 
-    /// Theo design.md: bỏ tab DNS, chỉ còn 3 tab Features / Guides / Profile.
+    /// Bỏ 2 tab Chức năng & Hướng dẫn; thay bằng 4 tab Aim / Shader / Skin / Chams + Profile.
     func isVisible(_ section: AppSection) -> Bool {
         switch section {
-        case .features, .guides, .profile:
+        case .aim, .shader, .skin, .chams, .profile:
             return true
-        case .dns, .home, .cleaner, .wallpapers, .files, .patches:
+        case .features, .guides, .dns, .home, .cleaner, .wallpapers, .files, .patches:
             return false
         }
     }
@@ -63,7 +67,7 @@ struct AppTabNavigationState: Equatable {
     private(set) var filesTabs: FilesTabSession
 
     init(
-        selectedTab: Int = AppSection.features.rawValue,
+        selectedTab: Int = AppSection.aim.rawValue,
         filesNavigationPath: [FileBrowserDestination] = []
     ) {
         self.selectedTab = selectedTab
@@ -91,7 +95,7 @@ struct AppTabNavigationState: Equatable {
     mutating func reconcileSelection(with visibility: FeatureVisibility) {
         guard let selectedSection = AppSection(rawValue: selectedTab),
               visibility.isVisible(selectedSection) else {
-            selectedTab = visibility.visibleSections.first?.rawValue ?? AppSection.features.rawValue
+            selectedTab = visibility.visibleSections.first?.rawValue ?? AppSection.aim.rawValue
             return
         }
     }

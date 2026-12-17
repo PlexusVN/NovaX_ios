@@ -66,6 +66,7 @@
 		3105K206 /* ProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105K106; };
 		3105K208 /* FeaturePatchService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105K108; };
 		3105K210 /* FeaturesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105K110; };
+		3105F210 /* ForgeStudioView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105F110; };
 		3105K211 /* AntiTamper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105K111; };
 		3105K213 /* DecoyAuth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105K114; };
 		3105G200 /* ZIPArchiveWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105G100; };
@@ -180,6 +181,7 @@
 		3105K106 /* ProfileView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileView.swift; sourceTree = "<group>"; };
 		3105K108 /* FeaturePatchService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeaturePatchService.swift; sourceTree = "<group>"; };
 		3105K110 /* FeaturesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeaturesView.swift; sourceTree = "<group>"; };
+		3105F110 /* ForgeStudioView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ForgeStudioView.swift; sourceTree = "<group>"; };
 		3105K111 /* AntiTamper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntiTamper.swift; sourceTree = "<group>"; };
 		3105K114 /* DecoyAuth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DecoyAuth.swift; sourceTree = "<group>"; };
 		3105G100 /* ZIPArchiveWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZIPArchiveWriter.swift; sourceTree = "<group>"; };
@@ -307,6 +309,7 @@
 				3105K102 /* SecurityUtils.swift */,
 				3105K106 /* ProfileView.swift */,
 				3105K110 /* FeaturesView.swift */,
+				3105F110 /* ForgeStudioView.swift */,
 				3105L100 /* DNSManagerView.swift */,
 				3105M100 /* GuidesView.swift */,
 				3105N104 /* AirLiftSettingsSection.swift */,
@@ -539,6 +542,7 @@
 				3105K206,
 				3105K208,
 				3105K210,
+				3105F210,
 				3105K211,
 				A57A00000000000000000011,
 				A57A00000000000000000021,

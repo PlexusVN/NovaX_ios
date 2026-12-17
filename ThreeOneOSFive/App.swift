@@ -173,6 +173,11 @@ struct ThreeOneOSFiveApp: App {
                     Task { await featurePatchService.syncFromServer(auth: authManager) }
                 }
             }
+            .onChange(of: deviceIntegrity.blocked) { isBlocked in
+                if isBlocked {
+                    ProtectedDownloadService.shared.reset()
+                }
+            }
             .onChange(of: authManager.authState) { state in
                 updateManager.checkForUpdate()
                 if state == .verified {

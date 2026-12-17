@@ -130,7 +130,8 @@ enum SecureAPIEndpointPolicy {
             "/api/v2/device/enroll", "/api/v2/novax/login",
             "/api/v2/novax/logout", "/api/v2/novax/session/renew",
             "/api/v2/novax/session/open",
-            "/api/v2/ff/sync", "/api/v2/artifacts/sync", "/api/v2/artifacts/resolve"
+            "/api/v2/ff/sync", "/api/v2/artifacts/sync", "/api/v2/artifacts/resolve",
+            "/api/v2/forge/catalog", "/api/v2/forge/generate"
         ]
         if exactPaths.contains(path) { return true }
 

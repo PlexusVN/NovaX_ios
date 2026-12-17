@@ -336,11 +336,26 @@ final class NetworkSecurityGuard {
     }
 
     static func hasExplicitSystemProxy() -> Bool {
-        guard let settings = CFNetworkCopySystemProxySettings()?.takeRetainedValue() as? [String: Any] else {
+        guard let rawSettings = CFNetworkCopySystemProxySettings()?.takeRetainedValue() else {
             return false
         }
-
-        return SystemProxyPolicy.hasExplicitProxy(settings)
+        if let settings = rawSettings as? [String: Any], SystemProxyPolicy.hasExplicitProxy(settings) {
+            return true
+        }
+        // Also evaluate per-URL proxy resolution (e.g. PAC / domain-scoped rules
+        // used by ProxyPin, Shadowrocket, Surge, or Quantumult X) against the API
+        // origin. Route-only LocalDevVPN (10.7.0.1) resolves to kCFProxyTypeNone.
+        if let apiURL = URL(string: AppSecurityConfiguration.apiOrigin),
+           let proxies = CFNetworkCopyProxiesForURL(apiURL as CFURL, rawSettings).takeRetainedValue() as? [[String: Any]] {
+            let noneType = kCFProxyTypeNone as String
+            let typeKey = kCFProxyTypeKey as String
+            for entry in proxies {
+                if let proxyType = entry[typeKey] as? String, proxyType != noneType {
+                    return true
+                }
+            }
+        }
+        return false
     }
 }
 
@@ -354,6 +369,16 @@ enum SystemProxyPolicy {
                 if let boolean = dictionary[key] as? Bool { return boolean }
                 return false
             }
+            func explicitlyDisabled(_ key: String) -> Bool {
+                if let number = dictionary[key] as? NSNumber { return !number.boolValue }
+                if let boolean = dictionary[key] as? Bool { return !boolean }
+                return false
+            }
+            func nonEmptyHost(_ key: String, enableKey: String) -> Bool {
+                guard !explicitlyDisabled(enableKey),
+                      let value = dictionary[key] as? String else { return false }
+                return !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }
             // Several CFNetwork proxy constants are marked unavailable for an
             // iOS deployment target even though the settings dictionary uses
             // these stable key names. Reading the dictionary by key keeps this
@@ -363,6 +388,10 @@ enum SystemProxyPolicy {
                 || enabled("SOCKSEnable")
                 || enabled("ProxyAutoConfigEnable")
                 || enabled("ProxyAutoDiscoveryEnable")
+                || nonEmptyHost("HTTPProxy", enableKey: "HTTPEnable")
+                || nonEmptyHost("HTTPSProxy", enableKey: "HTTPSEnable")
+                || nonEmptyHost("SOCKSProxy", enableKey: "SOCKSEnable")
+                || nonEmptyHost("ProxyAutoConfigURLString", enableKey: "ProxyAutoConfigEnable")
         }
 
         if dictionaryHasProxy(settings) { return true }
