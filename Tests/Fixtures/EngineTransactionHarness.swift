@@ -3,7 +3,10 @@
 enum FixtureError: Error { case failed(String), nativeFailure }
 enum ExploitSupportPolicy {
     enum Mode { case direct, airLift, unsupported }
+    enum AccessProvider { case legacy3105, worseQuery, hotdog, airLift, unsupported }
     static var currentStorageMode:Mode = .airLift
+    static var currentEffectiveStorageMode:Mode { currentStorageMode }
+    static var currentEffectiveAccessProvider:AccessProvider = .airLift
 }
 enum AppInfo { static let osBuild="fixture" }
 enum WorseQueryError:Error { case unsupportedOS(String) }
@@ -65,6 +68,13 @@ enum WorseQueryHelper {
     static let isAvailable=false
     static func isScopeSupported(for path:String)->Bool { false }
     static func removeItem(at path:String) throws { throw FixtureError.nativeFailure }
+}
+enum HotdogError:Error { case unsupportedPath(String) }
+enum HotdogHelper {
+    static let isOSSupported=false
+    static func isScopeSupported(for path:String)->Bool { false }
+    static func writeFile(data:Data, to path:String) throws { throw FixtureError.nativeFailure }
+    static func readFile(at path:String) throws -> Data { throw FixtureError.nativeFailure }
 }
 @MainActor final class AirLiftGatekeeperManager {
     static let shared=AirLiftGatekeeperManager()

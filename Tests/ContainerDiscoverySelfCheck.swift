@@ -111,6 +111,14 @@ enum WorseQueryHelper {
     }
     static func releaseAccess(handle: Int64) { DiscoveryFixture.active.removeValue(forKey: handle) }
 }
+enum HotdogError: Error { case tokenDenied(String) }
+enum HotdogHelper {
+    static let isOSSupported = false
+    static let statusText = "fixture"
+    static func listDirectory(at path: String) -> [String]? { nil }
+    static func acquireAccess(for path: String) throws -> Int64 { 0 }
+    static func releaseAccess(handle: Int64) {}
+}
 func getxattr(_ path: String, _ name: String, _ value: UnsafeMutableRawPointer?, _ size: Int, _ position: UInt32, _ options: Int32) -> Int {
     precondition(DiscoveryFixture.active.values.contains(path), "read identifier before consuming this UUID's token")
     if DiscoveryFixture.identityUnavailable { errno = ENOATTR; return -1 }

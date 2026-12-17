@@ -9,6 +9,7 @@ enum AppInfo {
     }
     static var osBuild = "24A435"
 }
+enum HotdogHelper { static let isOSSupported = false }
 enum ProcessInfo {
     static var processInfo = FixtureProcessInfo()
 }

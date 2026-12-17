@@ -4,6 +4,8 @@ enum AppInfo {
     static let versionTuple = (major: 16, minor: 0, patch: 0)
     static let osBuild = "fixture"
 }
+enum WorseQueryHelper { static let isAvailable = false }
+enum HotdogHelper { static let isOSSupported = false }
 
 @main struct IOSCompatibilitySelfCheck {
     static func main() {

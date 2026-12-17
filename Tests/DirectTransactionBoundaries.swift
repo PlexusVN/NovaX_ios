@@ -3,8 +3,9 @@
 import Foundation
 
 enum ExploitSupportPolicy {
-    enum Provider { case legacy3105, worseQuery }
+    enum Provider { case legacy3105, worseQuery, hotdog }
     static let currentAccessProvider = Provider.legacy3105
+    static let currentEffectiveAccessProvider = Provider.legacy3105
 }
 enum ContainerStore {
     static func isApplicationContainerPath(_ path: String) -> Bool { true }
@@ -18,6 +19,12 @@ enum ContainerStore {
 enum WorseQueryError: Error { case appGroupUnavailable }
 enum WorseQueryHelper {
     static let isAvailable = false
+    static func acquireAccess(for path: String) throws -> Int64 {
+        fatalError("native access is not used by filesystem fixtures")
+    }
+}
+enum HotdogHelper {
+    static let isOSSupported = false
     static func acquireAccess(for path: String) throws -> Int64 {
         fatalError("native access is not used by filesystem fixtures")
     }

@@ -52,6 +52,11 @@ enum WorseQueryHelper {
     static func withSandboxAccess<T>(for path: String, operation: () throws -> T) throws -> T { try operation() }
     static func acquireAccess(for path: String) throws -> Int64 { Calls.events.append("worse_query"); return 88 }
 }
+enum HotdogHelper {
+    static let isOSSupported = false
+    static func isScopeSupported(for path: String) -> Bool { false }
+    static func acquireAccess(for path: String) throws -> Int64 { 0 }
+}
 func MCMActivateContainerPath(_ cls: Int, _ id: String, _ group: Bool, _ error: inout NSString?) -> String? {
     precondition(cls == 2 && !group)
     Calls.events.append("MHA-C2")

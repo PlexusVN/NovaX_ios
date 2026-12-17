@@ -4,6 +4,8 @@ enum AppInfo {
     static let versionTuple = (major: 27, minor: 0, patch: 1)
     static let osBuild = "24A500"
 }
+enum WorseQueryHelper { static let isAvailable = false }
+enum HotdogHelper { static let isOSSupported = false }
 
 @main struct EnginePolicySelfCheck {
     static func main() {

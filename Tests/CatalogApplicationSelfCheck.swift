@@ -3,8 +3,9 @@ import CryptoKit
 // Catalog I/O fixture stays on the 3105 route; actual OS dispatch is exercised
 // separately against the complete production policy and resolver.
 enum ExploitSupportPolicy {
-    enum AccessProvider { case legacy3105, worseQuery }
+    enum AccessProvider { case legacy3105, worseQuery, hotdog }
     static let currentAccessProvider = AccessProvider.legacy3105
+    static let currentEffectiveAccessProvider = AccessProvider.legacy3105
 }
 @MainActor final class IOS27ContainerPreparation {
     static let shared = IOS27ContainerPreparation()
@@ -21,6 +22,10 @@ enum ContainerStore {
 enum WorseQueryError: Error { case appGroupUnavailable }
 enum WorseQueryHelper {
     static var isAvailable: Bool { false }
+    static func acquireAccess(for path: String) throws -> Int64 { throw CatalogCheckError.failed("device grant must not be used") }
+}
+enum HotdogHelper {
+    static let isOSSupported = false
     static func acquireAccess(for path: String) throws -> Int64 { throw CatalogCheckError.failed("device grant must not be used") }
 }
 func sandbox_extension_release_handle(_ handle: Int64) {}
