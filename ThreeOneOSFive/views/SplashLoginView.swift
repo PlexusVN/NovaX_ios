@@ -26,6 +26,8 @@ struct SplashLoginView: View {
     @State private var statusText: String = "Đang khởi tạo"
     @State private var pulseOpacity: Double = 0.35
     @State private var sheenOffset: CGFloat = -160
+    @State private var orbitRotationCW: Double = 0
+    @State private var orbitRotationCCW: Double = 360
 
     // Gradual entrance cho màn hình splash
     @State private var splashLogoOpacity: Double = 0.0
@@ -90,21 +92,43 @@ struct SplashLoginView: View {
         VStack(spacing: 0) {
             Spacer()
 
-            VStack(spacing: 24) {
-                // Logo 112x112 ở giữa màn hình (chuẩn HTML: width 112, height 112, border-radius 29)
-                Group {
+            VStack(spacing: 22) {
+                // Orbital Core Ignition Emblem (2 vòng quỹ đạo quay ngược chiều + Logo 98x98)
+                ZStack {
+                    Circle()
+                        .trim(from: 0.05, to: 0.85)
+                        .stroke(
+                            AngularGradient(
+                                colors: [AppTheme.gamingBlueBright, AppTheme.gamingBlue, AppTheme.gamingPink, Color.clear],
+                                center: .center
+                            ),
+                            style: StrokeStyle(lineWidth: 1.6, lineCap: .round)
+                        )
+                        .frame(width: 152, height: 152)
+                        .rotationEffect(.degrees(orbitRotationCW))
+                        .opacity(splashIdentityOpacity)
+
+                    Circle()
+                        .stroke(
+                            AppTheme.gamingViolet.opacity(0.55),
+                            style: StrokeStyle(lineWidth: 1, dash: [5, 5])
+                        )
+                        .frame(width: 128, height: 128)
+                        .rotationEffect(.degrees(orbitRotationCCW))
+                        .opacity(splashIdentityOpacity)
+
                     if phase == .loading {
-                        appLogoView(size: 112, cornerRadius: 29)
+                        appLogoView(size: 98, cornerRadius: 26)
                             .matchedGeometryEffect(id: "NOVAX_AVATAR_LOGO", in: logoNamespace)
                             .scaleEffect(splashLogoScale)
                             .opacity(splashLogoOpacity)
                             .overlay(
-                                RoundedRectangle(cornerRadius: 29, style: .continuous)
+                                RoundedRectangle(cornerRadius: 26, style: .continuous)
                                     .fill(
                                         LinearGradient(
                                             colors: [
                                                 Color.white.opacity(0.0),
-                                                Color.white.opacity(0.60),
+                                                Color.white.opacity(0.50),
                                                 Color.white.opacity(0.0)
                                             ],
                                             startPoint: .topLeading,
@@ -112,23 +136,31 @@ struct SplashLoginView: View {
                                         )
                                     )
                                     .offset(x: sheenOffset)
-                                    .clipShape(RoundedRectangle(cornerRadius: 29, style: .continuous))
+                                    .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
                                     .allowsHitTesting(false)
                             )
                     } else {
                         Color.clear
-                            .frame(width: 112, height: 112)
+                            .frame(width: 98, height: 98)
+                    }
+                }
+                .onAppear {
+                    withAnimation(.linear(duration: 6.5).repeatForever(autoreverses: false)) {
+                        orbitRotationCW = 360
+                    }
+                    withAnimation(.linear(duration: 9.0).repeatForever(autoreverses: false)) {
+                        orbitRotationCCW = 0
                     }
                 }
 
                 VStack(spacing: 10) {
                     Text("NovaX")
-                        .font(.system(size: 34, weight: .bold, design: .rounded))
+                        .font(.system(size: 38, weight: .heavy, design: .rounded))
                         .foregroundStyle(
                             LinearGradient(
                                 colors: [
+                                    Color(hex: 0xF4F8FF),
                                     AppTheme.gamingBlueBright,
-                                    AppTheme.gamingBlue,
                                     Color(hex: 0x8B5CF6),
                                     AppTheme.gamingPink
                                 ],
@@ -136,59 +168,64 @@ struct SplashLoginView: View {
                                 endPoint: .trailing
                             )
                         )
-                        .kerning(-1.35)
-                        .shadow(color: AppTheme.gamingBlue.opacity(0.35), radius: 8, x: 0, y: 0)
+                        .kerning(-0.5)
+                        .shadow(color: AppTheme.gamingBlue.opacity(0.35), radius: 12, x: 0, y: 0)
 
-                    Text("KHAI PHÁ HỆ THỐNG")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(Color(hex: 0x91A4C0))
-                        .tracking(2.25)
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(AppTheme.gamingBlueBright)
+                            .frame(width: 6, height: 6)
+                        Text("KHAI PHÁ HỆ THỐNG")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(Color(hex: 0xBAE6FD))
+                            .tracking(2.0)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    .background(Color(hex: 0x0B1628).opacity(0.82))
+                    .overlay(Capsule().stroke(AppTheme.gamingBlueBright.opacity(0.32), lineWidth: 1))
+                    .clipShape(Capsule())
                 }
                 .opacity(splashIdentityOpacity)
             }
 
             Spacer()
 
-            // Thanh tiến trình chạy từ từ, mượt mà và status text (chuẩn HTML: width 210, height 2, bg #1e3a5f, dot 5x5)
-            VStack(spacing: 13) {
+            // Glass Boot Capsule
+            VStack(spacing: 10) {
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
                         Capsule()
-                            .fill(Color(hex: 0x1E3A5F))
-                            .frame(height: 2)
+                            .fill(Color.white.opacity(0.12))
+                            .frame(height: 4)
 
                         Capsule()
-                            .fill(
-                                LinearGradient(
-                                    colors: [
-                                        AppTheme.gamingBlue,
-                                        AppTheme.gamingBlueBright,
-                                        AppTheme.gamingViolet,
-                                        AppTheme.gamingPink
-                                    ],
-                                    startPoint: .leading,
-                                    endPoint: .trailing
-                                )
-                            )
-                            .frame(width: max(0, min(geo.size.width * loadProgress, geo.size.width)), height: 2)
+                            .fill(AppTheme.gamingAccentGradient)
+                            .frame(width: max(0, min(geo.size.width * loadProgress, geo.size.width)), height: 4)
+                            .shadow(color: AppTheme.gamingBlueBright.opacity(0.65), radius: 6)
                     }
                 }
-                .frame(width: 210, height: 2)
+                .frame(height: 4)
 
                 HStack(spacing: 8) {
                     Circle()
                         .fill(AppTheme.gamingBlueBright)
-                        .frame(width: 5, height: 5)
+                        .frame(width: 6, height: 6)
                         .opacity(pulseOpacity)
 
                     Text(statusText)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Color(hex: 0x91A4C0))
-                        .tracking(0.1)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Color(hex: 0xCBD5E1))
                         .frame(height: 18)
                 }
             }
-            .padding(.bottom, 66)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .frame(width: 264)
+            .background(Color(hex: 0x0B1628).opacity(0.76))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(AppTheme.gamingBlueBright.opacity(0.24), lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .padding(.bottom, 54)
             .opacity(splashBottomOpacity)
         }
     }
@@ -199,10 +236,10 @@ struct SplashLoginView: View {
         ScrollView {
             VStack(spacing: 0) {
                 // Logo 92x92 cố định hiển thị trên đỉnh form đăng nhập, luôn có mặt (không bao giờ bị mất)
-                appLogoView(size: 92, cornerRadius: 24)
+                appLogoView(size: 68, cornerRadius: 20)
                     .matchedGeometryEffect(id: "NOVAX_AVATAR_LOGO", in: logoNamespace)
-                    .padding(.top, 24)
-                    .padding(.bottom, 16)
+                    .padding(.top, 18)
+                    .padding(.bottom, 10)
 
                 brandTitle
                     .opacity(formOpacity)
@@ -369,38 +406,38 @@ struct SplashLoginView: View {
                 .tracking(0.7)
                 .padding(.bottom, 9)
 
-            HStack(spacing: 11) {
-                Image(systemName: "key.fill")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(AppTheme.gamingBlue)
-                    .frame(width: 22)
+            HStack(spacing: 10) {
+                Image(systemName: "key.horizontal")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(AppTheme.gamingBlueBright)
+                    .frame(width: 20)
 
                 Group {
                     if showKey {
-                        TextField("", text: $auth.licenseKey, prompt: Text("Nhập license key").foregroundColor(Color(hex: 0x7185A3)))
+                        TextField("", text: $auth.licenseKey, prompt: Text("Dán hoặc nhập mã kích hoạt...").foregroundColor(Color(hex: 0x64748B)))
                     } else {
-                        SecureField("", text: $auth.licenseKey, prompt: Text("Nhập license key").foregroundColor(Color(hex: 0x7185A3)))
+                        SecureField("", text: $auth.licenseKey, prompt: Text("Dán hoặc nhập mã kích hoạt...").foregroundColor(Color(hex: 0x64748B)))
                     }
                 }
                 .textInputAutocapitalization(.never)
                 .disableAutocorrection(true)
-                .font(.system(size: 16, design: .monospaced))
+                .font(.system(size: 14.5, design: .monospaced))
                 .foregroundStyle(Color(hex: 0xF4F8FF))
 
                 Button {
                     Haptics.light()
                     showKey.toggle()
                 } label: {
-                    Image(systemName: showKey ? "eye.slash.fill" : "eye.fill")
-                        .font(.system(size: 18, weight: .medium))
-                        .foregroundStyle(AppTheme.gamingBlue)
-                        .frame(width: 40, height: 40)
+                    Image(systemName: showKey ? "eye.slash" : "eye")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(Color(hex: 0x94A3B8))
+                        .frame(width: 38, height: 38)
                 }
                 .buttonStyle(.plain)
             }
-            .padding(.horizontal, 15)
-            .frame(height: 58)
-            .background(Color(hex: 0x071122))
+            .padding(.horizontal, 12)
+            .frame(height: 46)
+            .background(Color(hex: 0x050B18))
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
