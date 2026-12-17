@@ -88,6 +88,7 @@ struct ForgeSkinOption: Identifiable, Hashable {
 struct ForgeSkinField: Identifiable {
     let key: String
     let label: String
+    let iconURL: String
     let items: [ForgeSkinOption]
     var id: String { key }
 }
@@ -118,25 +119,45 @@ final class ForgeStudioStore: ObservableObject {
             }
             if let skin = catalog["skin"] as? [String: Any],
                let rawFields = skin["fields"] as? [[String: Any]] {
-                skinFields = rawFields.compactMap { entry in
-                    guard let key = entry["key"] as? String,
-                          let label = entry["label"] as? String else { return nil }
-                    let rawItems = entry["items"] as? [[String: Any]] ?? []
-                    let items = rawItems.compactMap { item -> ForgeSkinOption? in
-                        guard let id = item["id"] as? String,
-                              let name = item["name"] as? String else { return nil }
-                        return ForgeSkinOption(
-                            id: id,
-                            name: name,
-                            isDefault: item["def"] as? Bool ?? false,
-                            imageURL: item["image_url"] as? String ?? ""
-                        )
-                    }
-                    return ForgeSkinField(key: key, label: label, items: items)
+                let parsed = parseSkinFields(rawFields)
+                if !parsed.isEmpty {
+                    skinFields = parsed
+                    return
                 }
             }
         } catch {
-            // Keep studio usable even if catalog fetch retries later.
+            // Fall through to public visual catalog metadata (icons & names only).
+        }
+        if let url = URL(string: previewBaseURL + "skin-catalog.json") {
+            do {
+                let (data, _) = try await URLSession.shared.data(from: url)
+                if let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let rawFields = obj["fields"] as? [[String: Any]] {
+                    skinFields = parseSkinFields(rawFields)
+                }
+            } catch {
+                // Retry automatically next time the tab opens.
+            }
+        }
+    }
+
+    private func parseSkinFields(_ rawFields: [[String: Any]]) -> [ForgeSkinField] {
+        rawFields.compactMap { entry in
+            guard let key = entry["key"] as? String,
+                  let label = entry["label"] as? String else { return nil }
+            let iconURL = entry["icon_url"] as? String ?? (previewBaseURL + "field/\(key).webp")
+            let rawItems = entry["items"] as? [[String: Any]] ?? []
+            let items = rawItems.compactMap { item -> ForgeSkinOption? in
+                guard let id = item["id"] as? String,
+                      let name = item["name"] as? String else { return nil }
+                return ForgeSkinOption(
+                    id: id,
+                    name: name,
+                    isDefault: item["def"] as? Bool ?? false,
+                    imageURL: item["image_url"] as? String ?? ""
+                )
+            }
+            return ForgeSkinField(key: key, label: label, iconURL: iconURL, items: items)
         }
     }
 
@@ -256,7 +277,7 @@ private struct Forge3DPreviewWebView: UIViewRepresentable {
         view.scrollView.isScrollEnabled = false
         context.coordinator.lastPayload = payloadJSON
         let separator = baseURL.contains("?") ? "&" : "?"
-        if let url = URL(string: "\(baseURL)\(separator)view=\(viewKind)&v=2") {
+        if let url = URL(string: "\(baseURL)\(separator)view=\(viewKind)&v=3") {
             view.load(URLRequest(url: url))
         }
         return view
@@ -1167,7 +1188,7 @@ struct ChamsForgeTabView: View {
     }
 }
 
-// MARK: - 4. SkinForge Tab (3D Character + Outfit Selector + Hoạt ảnh & Nắm đấm)
+// MARK: - 4. SkinForge Tab (3D Dressing Room + 7 Clothing Slots + Search + Visual Grid + Hoạt ảnh & Nắm đấm)
 
 struct SkinForgeTabView: View {
     @EnvironmentObject private var authManager: AuthManager
@@ -1175,6 +1196,7 @@ struct SkinForgeTabView: View {
     @Binding var showSettings: Bool
 
     @State private var selectedFieldKey = "hair"
+    @State private var searchQuery = ""
     @State private var selection: [String: String] = [:]
     @State private var animationEnabled = false
     @State private var healStyle = 1
@@ -1184,11 +1206,42 @@ struct SkinForgeTabView: View {
     @State private var fistStyle = 1
 
     private let animNames = ["Mặc định", "Mộng Cảnh", "Thần Ma", "Hỏa Băng", "Hừng Đông"]
-    private let fistNames = ["Tắt", "Chidori", "Long Trảo Quyền", "Kính Đình Quyền", "Nhất Quyền"]
+    private let animPresets: [(id: Int, name: String, img: String)] = [
+        (1, "Mộng Cảnh", "anim/mong-canh.webp"),
+        (2, "Thần Ma", "anim/than-ma.jpg"),
+        (3, "Hỏa Băng", "anim/hoa-bang.webp"),
+        (4, "Hừng Đông", "anim/hung-dong.jpg")
+    ]
+    private let fistPresets: [(id: Int, name: String, img: String)] = [
+        (1, "Chidori", "anim/chidori.jpg"),
+        (2, "Long Trảo Quyền", "anim/long-trao-quyen.jpg"),
+        (3, "Kính Đình Quyền", "anim/kinh-dinh-quyen.jpg"),
+        (4, "Nhất Quyền", "anim/nhat-quyen.jpg")
+    ]
 
     private var previewPayloadJSON: String {
-        let count = selection.count
-        return "{\"mode\":\"skin\",\"items\":\(count)}"
+        let obj: [String: Any] = ["mode": "skin", "selection": selection]
+        if let data = try? JSONSerialization.data(withJSONObject: obj),
+           let str = String(data: data, encoding: .utf8) {
+            return str
+        }
+        return "{\"mode\":\"skin\",\"selection\":{}}"
+    }
+
+    private var currentField: ForgeSkinField? {
+        store.skinFields.first(where: { $0.key == selectedFieldKey }) ?? store.skinFields.first
+    }
+
+    private var filteredItems: [ForgeSkinOption] {
+        guard let items = currentField?.items else { return [] }
+        let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if q.isEmpty { return items }
+        return items.filter { $0.name.lowercased().contains(q) || $0.id.lowercased().contains(q) }
+    }
+
+    private func selectedOption(for field: ForgeSkinField) -> ForgeSkinOption? {
+        guard let pickedID = selection[field.key] else { return nil }
+        return field.items.first(where: { $0.id == pickedID })
     }
 
     var body: some View {
@@ -1196,65 +1249,219 @@ struct SkinForgeTabView: View {
             VStack(spacing: 14) {
                 ForgeTabHeader(module: .skin, showSettings: $showSettings)
 
+                // Live 3D Alok Dressing Room
                 Forge3DPreviewWebView(baseURL: store.previewBaseURL, viewKind: "skin", payloadJSON: previewPayloadJSON)
-                    .frame(height: 220)
+                    .frame(height: 245)
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(AppTheme.gamingBorderGradient, lineWidth: 1))
                     .shadow(color: Color.black.opacity(0.4), radius: 18, x: 0, y: 8)
 
+                // 7 Equipped Clothing Slots Summary Grid
                 if !store.skinFields.isEmpty {
                     forgeGlassCard {
                         VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Text("TRANG BỊ NHÂN VẬT")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .tracking(1.3)
+                                    .foregroundColor(AppTheme.gamingTextSecondary)
+                                Spacer()
+                                Text("\(selection.count)/\(store.skinFields.count) ô")
+                                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                                    .foregroundColor(AppTheme.gamingBlueBright)
+                                if !selection.isEmpty {
+                                    Button {
+                                        Haptics.light()
+                                        selection.removeAll()
+                                    } label: {
+                                        Text("Đặt lại")
+                                            .font(.system(size: 11, weight: .semibold))
+                                            .foregroundColor(AppTheme.statusError)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 3)
+                                            .background(AppTheme.statusError.opacity(0.14))
+                                            .clipShape(Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+
+                            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                                ForEach(store.skinFields) { field in
+                                    let picked = selectedOption(for: field)
+                                    let active = field.key == selectedFieldKey
+                                    Button {
+                                        Haptics.selection()
+                                        selectedFieldKey = field.key
+                                        searchQuery = ""
+                                    } label: {
+                                        HStack(spacing: 8) {
+                                            skinThumb(urlString: picked?.imageURL ?? field.iconURL, size: 32)
+                                            VStack(alignment: .leading, spacing: 1) {
+                                                Text(field.label)
+                                                    .font(.system(size: 10, weight: .semibold))
+                                                    .foregroundColor(AppTheme.gamingTextSecondary)
+                                                Text(picked?.name ?? "Mặc định")
+                                                    .font(.system(size: 11.5, weight: picked != nil ? .bold : .medium))
+                                                    .foregroundColor(picked != nil ? .white : AppTheme.gamingTextSecondary.opacity(0.8))
+                                                    .lineLimit(1)
+                                            }
+                                            Spacer(minLength: 0)
+                                        }
+                                        .padding(7)
+                                        .background(active ? AppTheme.gamingBlue.opacity(0.22) : Color(hex: 0x060E1F))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                .stroke(active ? AppTheme.gamingBlueBright : (picked != nil ? AppTheme.gamingBlue.opacity(0.5) : AppTheme.gamingBorder), lineWidth: 1)
+                                        )
+                                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+
+                    // Wardrobe Browser (7 Category Tabs + Search + 3-Column Visual Grid)
+                    forgeGlassCard {
+                        VStack(alignment: .leading, spacing: 11) {
                             ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 8) {
+                                HStack(spacing: 7) {
                                     ForEach(store.skinFields) { field in
                                         let active = field.key == selectedFieldKey
+                                        let hasItem = selection[field.key] != nil
+                                        let count = field.items.filter { !$0.isDefault }.count
                                         Button {
                                             Haptics.selection()
                                             selectedFieldKey = field.key
+                                            searchQuery = ""
                                         } label: {
-                                            Text(field.label)
-                                                .font(.system(size: 12, weight: .bold, design: .rounded))
-                                                .foregroundColor(active ? Color(hex: 0x030712) : AppTheme.gamingTextSecondary)
-                                                .padding(.horizontal, 13)
-                                                .padding(.vertical, 7)
-                                                .background(active ? Color.white : Color(hex: 0x071122))
-                                                .clipShape(Capsule())
+                                            HStack(spacing: 5) {
+                                                skinThumb(urlString: field.iconURL, size: 18)
+                                                Text(field.label)
+                                                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                                                Text("\(count)")
+                                                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                                    .opacity(0.75)
+                                                if hasItem {
+                                                    Circle().fill(AppTheme.statusSuccess).frame(width: 5, height: 5)
+                                                }
+                                            }
+                                            .foregroundColor(active ? Color(hex: 0x030712) : AppTheme.gamingText)
+                                            .padding(.horizontal, 11)
+                                            .padding(.vertical, 7)
+                                            .background(active ? Color.white : Color(hex: 0x060E1F))
+                                            .overlay(Capsule().stroke(active ? Color.white : AppTheme.gamingBorder, lineWidth: 1))
+                                            .clipShape(Capsule())
                                         }
                                         .buttonStyle(.plain)
                                     }
                                 }
                             }
 
-                            if let currentField = store.skinFields.first(where: { $0.key == selectedFieldKey }) ?? store.skinFields.first {
-                                ScrollView(.horizontal, showsIndicators: false) {
-                                    HStack(spacing: 8) {
-                                        ForEach(currentField.items.prefix(40)) { item in
-                                            let isPicked = selection[currentField.key] == item.id
+                            // Search Input
+                            HStack(spacing: 8) {
+                                Image(systemName: "magnifyingglass")
+                                    .font(.system(size: 13))
+                                    .foregroundColor(AppTheme.gamingTextSecondary)
+                                TextField(
+                                    "",
+                                    text: $searchQuery,
+                                    prompt: Text("Tìm \(currentField?.label.lowercased() ?? "trang phục") theo tên...").foregroundColor(AppTheme.gamingTextSecondary.opacity(0.75))
+                                )
+                                .font(.system(size: 13))
+                                .foregroundColor(.white)
+                                .textInputAutocapitalization(.never)
+                                .disableAutocorrection(true)
+                                if !searchQuery.isEmpty {
+                                    Button {
+                                        searchQuery = ""
+                                    } label: {
+                                        Image(systemName: "xmark.circle.fill")
+                                            .foregroundColor(AppTheme.gamingTextSecondary)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .padding(.horizontal, 12)
+                            .frame(height: 38)
+                            .background(Color(hex: 0x050B18))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(AppTheme.gamingBorder, lineWidth: 1))
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                            // 3-Column Visual Outfit Grid
+                            if let field = currentField {
+                                ScrollView {
+                                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                                        ForEach(filteredItems) { item in
+                                            let isPicked = selection[field.key] == item.id
                                             Button {
                                                 Haptics.selection()
-                                                if isPicked { selection.removeValue(forKey: currentField.key) }
-                                                else { selection[currentField.key] = item.id }
+                                                if item.isDefault || isPicked {
+                                                    selection.removeValue(forKey: field.key)
+                                                } else {
+                                                    selection[field.key] = item.id
+                                                }
                                             } label: {
-                                                Text(item.name)
-                                                    .font(.system(size: 12, weight: isPicked ? .bold : .medium))
-                                                    .foregroundColor(isPicked ? .white : AppTheme.gamingText)
-                                                    .lineLimit(1)
-                                                    .padding(.horizontal, 12)
-                                                    .padding(.vertical, 9)
-                                                    .background(isPicked ? AppTheme.gamingBlue.opacity(0.32) : Color(hex: 0x071122))
-                                                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(isPicked ? AppTheme.gamingBlueBright : AppTheme.gamingBorder, lineWidth: 1))
-                                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                                VStack(spacing: 5) {
+                                                    ZStack(alignment: .topTrailing) {
+                                                        skinThumb(urlString: item.imageURL, size: 58)
+                                                            .frame(maxWidth: .infinity)
+                                                            .padding(.top, 4)
+                                                        if isPicked {
+                                                            Image(systemName: "checkmark.circle.fill")
+                                                                .font(.system(size: 14))
+                                                                .foregroundColor(AppTheme.gamingBlueBright)
+                                                                .background(Circle().fill(Color(hex: 0x030712)).frame(width: 12, height: 12))
+                                                        } else if item.isDefault {
+                                                            Text("gốc")
+                                                                .font(.system(size: 9, weight: .bold))
+                                                                .foregroundColor(AppTheme.gamingTextSecondary)
+                                                                .padding(.horizontal, 5)
+                                                                .padding(.vertical, 2)
+                                                                .background(Color.white.opacity(0.08))
+                                                                .clipShape(Capsule())
+                                                        }
+                                                    }
+                                                    Text(item.name)
+                                                        .font(.system(size: 10.5, weight: isPicked ? .bold : .medium))
+                                                        .foregroundColor(isPicked ? .white : AppTheme.gamingText.opacity(0.9))
+                                                        .lineLimit(2)
+                                                        .multilineTextAlignment(.center)
+                                                        .frame(height: 28, alignment: .top)
+                                                }
+                                                .padding(7)
+                                                .frame(maxWidth: .infinity)
+                                                .background(isPicked ? AppTheme.gamingBlue.opacity(0.24) : Color(hex: 0x060E1F))
+                                                .overlay(
+                                                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                                        .stroke(isPicked ? AppTheme.gamingBlueBright : AppTheme.gamingBorder, lineWidth: isPicked ? 1.4 : 0.8)
+                                                )
+                                                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
                                             }
                                             .buttonStyle(.plain)
                                         }
                                     }
+                                    .padding(.vertical, 2)
                                 }
+                                .frame(height: 285)
                             }
                         }
                     }
+                } else {
+                    forgeGlassCard {
+                        HStack(spacing: 10) {
+                            ProgressView().tint(AppTheme.gamingBlueBright)
+                            Text("Đang nạp kho trang phục...")
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundColor(AppTheme.gamingTextSecondary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                    }
                 }
 
+                // Hoạt ảnh & Nắm đấm Card
                 forgeGlassCard {
                     VStack(spacing: 12) {
                         Toggle(isOn: $animationEnabled.animation(.spring(response: 0.25, dampingFraction: 0.85))) {
@@ -1266,6 +1473,32 @@ struct SkinForgeTabView: View {
                         .tint(AppTheme.gamingBlue)
 
                         if animationEnabled {
+                            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                                ForEach(animPresets, id: \.id) { preset in
+                                    let active = healStyle == preset.id && tireStyle == preset.id && windowStyle == (preset.id == 4 ? 1 : preset.id)
+                                    Button {
+                                        Haptics.selection()
+                                        healStyle = preset.id
+                                        tireStyle = preset.id
+                                        windowStyle = preset.id == 4 ? 1 : preset.id
+                                    } label: {
+                                        HStack(spacing: 8) {
+                                            skinThumb(urlString: store.previewBaseURL + preset.img, size: 34)
+                                            Text(preset.name)
+                                                .font(.system(size: 12, weight: .bold))
+                                                .foregroundColor(.white)
+                                                .lineLimit(1)
+                                            Spacer(minLength: 0)
+                                        }
+                                        .padding(7)
+                                        .background(active ? AppTheme.gamingBlue.opacity(0.28) : Color(hex: 0x060E1F))
+                                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(active ? AppTheme.gamingBlueBright : AppTheme.gamingBorder, lineWidth: 1))
+                                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+
                             HStack {
                                 Text("Bơm máu").foregroundColor(AppTheme.gamingTextSecondary)
                                 Spacer()
@@ -1288,7 +1521,7 @@ struct SkinForgeTabView: View {
                                 Text("Nhảy cửa sổ").foregroundColor(AppTheme.gamingTextSecondary)
                                 Spacer()
                                 Picker("Nhảy cửa sổ", selection: $windowStyle) {
-                                    ForEach(0..<animNames.count, id: \.self) { Text(animNames[$0]).tag($0) }
+                                    ForEach(0..<4, id: \.self) { Text(animNames[$0]).tag($0) }
                                 }
                                 .pickerStyle(.menu)
                                 .tint(AppTheme.gamingBlueBright)
@@ -1306,18 +1539,32 @@ struct SkinForgeTabView: View {
                         .tint(AppTheme.gamingPink)
 
                         if fistEnabled {
-                            HStack {
-                                Text("Kiểu nắm đấm").foregroundColor(AppTheme.gamingTextSecondary)
-                                Spacer()
-                                Picker("Kiểu nắm đấm", selection: $fistStyle) {
-                                    ForEach(1..<fistNames.count, id: \.self) { Text(fistNames[$0]).tag($0) }
+                            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                                ForEach(fistPresets, id: \.id) { fist in
+                                    let active = fistStyle == fist.id
+                                    Button {
+                                        Haptics.selection()
+                                        fistStyle = fist.id
+                                    } label: {
+                                        HStack(spacing: 8) {
+                                            skinThumb(urlString: store.previewBaseURL + fist.img, size: 34)
+                                            Text(fist.name)
+                                                .font(.system(size: 11.5, weight: .bold))
+                                                .foregroundColor(.white)
+                                                .lineLimit(1)
+                                            Spacer(minLength: 0)
+                                        }
+                                        .padding(7)
+                                        .background(active ? AppTheme.gamingPink.opacity(0.24) : Color(hex: 0x060E1F))
+                                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(active ? AppTheme.gamingPink : AppTheme.gamingBorder, lineWidth: 1))
+                                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    }
+                                    .buttonStyle(.plain)
                                 }
-                                .pickerStyle(.menu)
-                                .tint(AppTheme.gamingPink)
                             }
                         }
                     }
-                    .font(.system(size: 13.5, weight: .medium))
+                    .font(.system(size: 13, weight: .medium))
                     .foregroundColor(AppTheme.gamingText)
                 }
 
@@ -1347,5 +1594,29 @@ struct SkinForgeTabView: View {
         .task {
             await store.loadCatalogIfNeeded(auth: authManager)
         }
+    }
+
+    private func skinThumb(urlString: String, size: CGFloat) -> some View {
+        Group {
+            if let url = URL(string: urlString), !urlString.isEmpty {
+                AsyncImage(url: url) { phase in
+                    switch phase {
+                    case .success(let image):
+                        image.resizable().scaledToFit()
+                    default:
+                        Image(systemName: "tshirt.fill")
+                            .font(.system(size: size * 0.42))
+                            .foregroundColor(AppTheme.gamingTextSecondary.opacity(0.6))
+                    }
+                }
+            } else {
+                Image(systemName: "tshirt.fill")
+                    .font(.system(size: size * 0.42))
+                    .foregroundColor(AppTheme.gamingTextSecondary.opacity(0.6))
+            }
+        }
+        .frame(width: size, height: size)
+        .background(Color.white.opacity(0.05))
+        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
     }
 }
