@@ -21,7 +21,7 @@ enum ForgeModule: String, CaseIterable, Identifiable {
 
     var subtitle: String {
         switch self {
-        case .aim: return "Tạo patch Aim & Anten bảo mật trên máy chủ"
+        case .aim: return "Tùy chỉnh thông số Aim & Anten chuyên sâu"
         case .shader: return "Súng X-Ray 3D & Bom keo tùy chỉnh"
         case .skin: return "Trang phục 3D, hoạt ảnh & nắm đấm"
         case .chams: return "Chams nhân vật 3D (_MaskColor)"
@@ -157,12 +157,11 @@ final class ForgeStudioStore: ObservableObject {
                 generatedAt: Date()
             )
             phases[module] = .ready(pkg)
-            let sizeText = ByteCountFormatter.string(fromByteCount: Int64(downloaded.data.count), countStyle: .file)
-            notices[module] = "Đã tạo & giải mã \(downloaded.fileName) (\(sizeText))"
+            notices[module] = "Cấu hình đã sẵn sàng để kích hoạt."
             Haptics.success()
         } catch {
             phases[module] = .idle
-            errors[module] = error.localizedDescription
+            errors[module] = sanitizeMessage(error)
             Haptics.error()
         }
     }
@@ -183,11 +182,11 @@ final class ForgeStudioStore: ObservableObject {
                 }
             }.value
             phases[module] = .applied(pkg, receipt)
-            notices[module] = "Đã áp dụng \(pkg.fileName) vào game thành công."
+            notices[module] = "Đã kích hoạt cấu hình thành công."
             Haptics.success()
         } catch {
             phases[module] = .ready(pkg)
-            errors[module] = error.localizedDescription
+            errors[module] = sanitizeMessage(error)
             Haptics.error()
         }
     }
@@ -207,13 +206,22 @@ final class ForgeStudioStore: ObservableObject {
                 }
             }.value
             phases[module] = .ready(pkg)
-            notices[module] = "Đã khôi phục file gốc thành công."
+            notices[module] = "Đã đưa về trạng thái mặc định."
             Haptics.success()
         } catch {
             phases[module] = .applied(pkg, receipt)
-            errors[module] = error.localizedDescription
+            errors[module] = sanitizeMessage(error)
             Haptics.error()
         }
+    }
+
+    private func sanitizeMessage(_ error: Error) -> String {
+        let raw = error.localizedDescription
+        let lower = raw.lowercased()
+        if lower.contains("patch") || lower.contains(".3105") || lower.contains("restore") || lower.contains("file") || lower.contains("plist") {
+            return "Không thể hoàn tất thiết lập lúc này. Vui lòng thử lại."
+        }
+        return raw
     }
 }
 
@@ -248,7 +256,7 @@ private struct Forge3DPreviewWebView: UIViewRepresentable {
         view.scrollView.isScrollEnabled = false
         context.coordinator.lastPayload = payloadJSON
         let separator = baseURL.contains("?") ? "&" : "?"
-        if let url = URL(string: "\(baseURL)\(separator)view=\(viewKind)") {
+        if let url = URL(string: "\(baseURL)\(separator)view=\(viewKind)&v=2") {
             view.load(URLRequest(url: url))
         }
         return view
@@ -310,7 +318,7 @@ private struct ForgeActionBar: View {
                     Button(action: onGenerate) {
                         HStack(spacing: 8) {
                             Image(systemName: "sparkles")
-                            Text("Tạo Patch")
+                            Text("Khởi tạo cấu hình")
                                 .font(.system(size: 15, weight: .bold, design: .rounded))
                         }
                         .foregroundColor(.white)
@@ -326,7 +334,7 @@ private struct ForgeActionBar: View {
                 case .generating:
                     HStack(spacing: 10) {
                         ProgressView().tint(.white)
-                        Text("Đang tạo & mã hóa trên server...")
+                        Text("Đang đồng bộ cấu hình...")
                             .font(.system(size: 14, weight: .semibold, design: .rounded))
                             .foregroundColor(.white)
                     }
@@ -340,7 +348,7 @@ private struct ForgeActionBar: View {
                     Button(action: onApply) {
                         HStack(spacing: 8) {
                             Image(systemName: "bolt.fill")
-                            Text("Apply")
+                            Text("Kích hoạt")
                                 .font(.system(size: 15, weight: .bold, design: .rounded))
                         }
                         .foregroundColor(.white)
@@ -358,7 +366,7 @@ private struct ForgeActionBar: View {
                 case .applying:
                     HStack(spacing: 10) {
                         ProgressView().tint(.white)
-                        Text("Đang Apply vào game...")
+                        Text("Đang kích hoạt...")
                             .font(.system(size: 14, weight: .semibold, design: .rounded))
                             .foregroundColor(.white)
                     }
@@ -370,8 +378,8 @@ private struct ForgeActionBar: View {
                 case .applied:
                     Button(action: onRestore) {
                         HStack(spacing: 8) {
-                            Image(systemName: "arrow.uturn.backward.circle.fill")
-                            Text("Restore")
+                            Image(systemName: "power")
+                            Text("Tắt kích hoạt")
                                 .font(.system(size: 15, weight: .bold, design: .rounded))
                         }
                         .foregroundColor(.white)
@@ -388,7 +396,7 @@ private struct ForgeActionBar: View {
                 case .restoring:
                     HStack(spacing: 10) {
                         ProgressView().tint(.white)
-                        Text("Đang khôi phục file gốc...")
+                        Text("Đang đưa về mặc định...")
                             .font(.system(size: 14, weight: .semibold, design: .rounded))
                             .foregroundColor(.white)
                     }
@@ -411,7 +419,7 @@ private struct ForgeActionBar: View {
                 .overlay(Circle().stroke(AppTheme.gamingBorderGradient, lineWidth: 1.2))
                 .clipShape(Circle())
         }
-        .accessibilityLabel("Tạo lại patch")
+        .accessibilityLabel("Làm mới cấu hình")
         .buttonStyle(GamingPressButtonStyle(scale: 0.94))
     }
 }
@@ -620,7 +628,7 @@ struct AimForgeTabView: View {
                 // Interactive Silhouette + Vertical Step Slider Card
                 forgeGlassCard {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("CHỌN BẢN VÁ")
+                        Text("CHỌN CẤU HÌNH")
                             .font(.system(size: 11, weight: .bold))
                             .tracking(1.4)
                             .foregroundColor(AppTheme.gamingTextSecondary)
@@ -778,7 +786,7 @@ struct AimForgeTabView: View {
                             Text("\(currentVariant.bytes + (antenEnabled ? 2 : 0))")
                                 .font(.system(size: 20, weight: .heavy, design: .rounded))
                                 .foregroundColor(.white)
-                            Text("byte thay đổi")
+                            Text("mức tinh chỉnh")
                                 .font(.system(size: 11))
                                 .foregroundColor(AppTheme.gamingTextSecondary)
                         }
@@ -791,7 +799,7 @@ struct AimForgeTabView: View {
                             Text(antenEnabled ? "2 (\(mult))" : "—")
                                 .font(.system(size: 20, weight: .heavy, design: .rounded))
                                 .foregroundColor(antenEnabled ? AppTheme.gamingBlueBright : AppTheme.gamingTextSecondary)
-                            Text("vị trí anten")
+                            Text("tín hiệu anten")
                                 .font(.system(size: 11))
                                 .foregroundColor(AppTheme.gamingTextSecondary)
                         }
