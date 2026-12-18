@@ -99,6 +99,36 @@ public enum HotdogHelper {
         #endif
     }
 
+    public static var serviceRefused: Bool {
+        #if targetEnvironment(simulator)
+        return false
+        #else
+        return wq_hotdog_service_refused()
+        #endif
+    }
+
+    public static func reset() {
+        #if !targetEnvironment(simulator)
+        wq_hotdog_reset()
+        #endif
+    }
+
+    /// Actionable Vietnamese diagnostic mirroring WQFiles' main.m checks
+    /// (identity mismatch / stuck siriactionsd / missing FileProvider carrier).
+    public static var diagnosticMessage: String? {
+        if let idProblem = identityProblem, !idProblem.isEmpty {
+            return idProblem
+        }
+        if serviceRefused {
+            return "Dịch vụ Siri Shortcuts (siriactionsd) đang từ chối kết nối (EPERM). Hãy khởi động lại iPhone rồi mở lại NovaX."
+        }
+        let status = statusText
+        if !hasCarrier && status.localizedCaseInsensitiveContains("carrier") {
+            return "Cần chọn một thư mục nằm trong mục 'Trên iPhone' (FileProvider carrier) để bật hotd0g trên phiên bản iOS này."
+        }
+        return nil
+    }
+
     public static func listDirectory(at path: String) -> [String]? {
         #if targetEnvironment(simulator)
         return nil

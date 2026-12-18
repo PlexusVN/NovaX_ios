@@ -131,10 +131,20 @@ struct IOS27PreparationView: View {
     @ObservedObject var auth: AuthManager
     @ObservedObject private var progress = ContainerScanProgress.shared
     @State private var showCarrierPicker = false
+    @State private var carrierError: String?
 
     private var isPreparing: Bool { preparation.state == .idle || preparation.state == .preparing }
     private var isReady: Bool { preparation.state == .ready }
     private var platformLabel: String { "iOS \(AppInfo.versionTuple.major)" }
+    private var isHotdogRoute: Bool { ExploitSupportPolicy.currentEffectiveAccessProvider == .hotdog }
+
+    private var failureDetailText: String {
+        if let carrierError, !carrierError.isEmpty { return carrierError }
+        if isHotdogRoute, let diag = HotdogHelper.diagnosticMessage, !diag.isEmpty {
+            return diag
+        }
+        return "Hãy thử lại sau giây lát. Nếu tình trạng tiếp diễn, hãy liên hệ hỗ trợ."
+    }
 
     var body: some View {
         ZStack {
@@ -164,12 +174,12 @@ struct IOS27PreparationView: View {
 
                     preparationProgress
 
-                    if preparation.failure != nil {
+                    if preparation.failure != nil || carrierError != nil {
                         VStack(alignment: .leading, spacing: 12) {
                             Label("Không thể chuẩn bị \(platformLabel)", systemImage: "exclamationmark.circle.fill")
                                 .font(.subheadline.bold())
                                 .foregroundColor(AppTheme.statusError)
-                            Text("Hãy thử lại sau giây lát. Nếu tình trạng tiếp diễn, hãy liên hệ hỗ trợ.")
+                            Text(failureDetailText)
                                 .font(.caption)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -212,8 +222,12 @@ struct IOS27PreparationView: View {
         }
         .sheet(isPresented: $showCarrierPicker) {
             HotdogCarrierFolderPicker { url in
-                if let url, HotdogHelper.setCarrierURL(url) {
+                guard let url else { return }
+                if HotdogHelper.setCarrierURL(url) {
+                    carrierError = nil
                     Task { await preparation.prepareIfNeeded(force: true) }
+                } else {
+                    carrierError = "Thư mục vừa chọn không cung cấp FileProvider bookmark. Hãy chọn một thư mục nằm trong mục 'Trên iPhone' rồi thử lại."
                 }
             }
         }
@@ -257,12 +271,23 @@ struct IOS27PreparationView: View {
             }
             .buttonStyle(GamingPressButtonStyle())
 
-            if !isReady && ExploitSupportPolicy.currentEffectiveAccessProvider == .hotdog && !HotdogHelper.hasCarrier {
-                Button("Chọn thư mục carrier (Trên iPhone)") {
+            if !isReady && isHotdogRoute {
+                Button(HotdogHelper.hasCarrier ? "Chọn lại thư mục carrier (Trên iPhone)" : "Chọn thư mục carrier (Trên iPhone)") {
+                    carrierError = nil
                     showCarrierPicker = true
                 }
                 .font(.subheadline.weight(.medium))
                 .foregroundColor(AppTheme.gamingBlueBright)
+
+                if ExploitSupportPolicy.canFallbackToAirLift {
+                    Button("Chuyển sang AirLift (pairing file máy tính)") {
+                        ExploitSupportPolicy.prefersAirLiftFallback = true
+                        AirLiftPairingManager.shared.checkPairingStatus()
+                    }
+                    .font(.caption.weight(.medium))
+                    .foregroundColor(AppTheme.gamingTextSecondary)
+                    .padding(.top, 2)
+                }
             }
         }
     }

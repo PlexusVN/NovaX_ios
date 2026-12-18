@@ -16,6 +16,7 @@ struct ThreeOneOSFiveApp: App {
     @StateObject private var containerScan = ContainerScanProgress.shared
     @StateObject private var ios27Preparation = IOS27ContainerPreparation.shared
     @AppStorage(AppLanguage.storageKey) private var languageCode = AppLanguage.vietnamese.rawValue
+    @AppStorage(ExploitSupportPolicy.preferAirLiftFallbackKey) private var preferAirLiftFallback = false
     @State private var showMainInterface = false
     @Environment(\.scenePhase) private var scenePhase
 
@@ -49,7 +50,8 @@ struct ThreeOneOSFiveApp: App {
     }
 
     private var requiresWorseQueryPreparation: Bool {
-        ExploitSupportPolicy.currentRequiresDirectPreparation
+        _ = preferAirLiftFallback
+        return ExploitSupportPolicy.currentRequiresDirectPreparation
     }
 
     var body: some Scene {

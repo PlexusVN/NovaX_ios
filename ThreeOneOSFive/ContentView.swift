@@ -66,8 +66,6 @@ struct ContentView: View {
 
     private var compactLayout: some View {
         ZStack(alignment: .bottom) {
-            GamingBackdrop()
-
             ZStack {
                 ForEach(featureVisibility.visibleSections) { section in
                     let isSelected = section.rawValue == tabNavigation.selectedTab
@@ -86,6 +84,7 @@ struct ContentView: View {
             customFloatingTabBar
                 .zIndex(10)
         }
+        .background(GamingBackdrop())
         .preferredColorScheme(.dark)
     }
 
