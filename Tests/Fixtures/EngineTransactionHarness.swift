@@ -73,6 +73,7 @@ enum HotdogError:Error { case unsupportedPath(String) }
 enum HotdogHelper {
     static let isOSSupported=false
     static func isScopeSupported(for path:String)->Bool { false }
+    static func withSandboxAccess<T>(for path:String, operation:() throws -> T) throws -> T { try operation() }
     static func writeFile(data:Data, to path:String) throws { throw FixtureError.nativeFailure }
     static func readFile(at path:String) throws -> Data { throw FixtureError.nativeFailure }
 }

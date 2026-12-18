@@ -6,6 +6,7 @@ enum ExploitSupportPolicy {
     enum Provider { case legacy3105, worseQuery, hotdog }
     static let currentAccessProvider = Provider.legacy3105
     static let currentEffectiveAccessProvider = Provider.legacy3105
+    static let currentRequiresDirectPreparation = false
 }
 enum ContainerStore {
     static func isApplicationContainerPath(_ path: String) -> Bool { true }

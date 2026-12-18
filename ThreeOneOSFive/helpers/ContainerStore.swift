@@ -60,12 +60,17 @@ enum ContainerIdentityEvidenceResolver {
                     attributeID = direct
                 } else {
                     // iOS 27.2+ com.apple.containermanager.identity uses "identifier: <bundleID>" lines.
+                    var foundIdentityLine = false
                     for rawLine in value.split(whereSeparator: \.isNewline) {
                         let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard line.hasPrefix("identifier:") else { continue }
+                        foundIdentityLine = true
                         let ident = line.dropFirst("identifier:".count).trimmingCharacters(in: .whitespaces)
                         attributeID = canonical(ident, source: "xattr_identity")
                         break
+                    }
+                    if !foundIdentityLine && !diagnostics.contains(where: { $0.hasPrefix("xattr=invalid") }) {
+                        diagnostics.append("xattr=invalid_encoding_or_length")
                     }
                 }
             } else { diagnostics.append("xattr=invalid_encoding_or_length") }

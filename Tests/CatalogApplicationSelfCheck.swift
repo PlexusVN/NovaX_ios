@@ -6,6 +6,7 @@ enum ExploitSupportPolicy {
     enum AccessProvider { case legacy3105, worseQuery, hotdog }
     static let currentAccessProvider = AccessProvider.legacy3105
     static let currentEffectiveAccessProvider = AccessProvider.legacy3105
+    static let currentRequiresDirectPreparation = false
 }
 @MainActor final class IOS27ContainerPreparation {
     static let shared = IOS27ContainerPreparation()
