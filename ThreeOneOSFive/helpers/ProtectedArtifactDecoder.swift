@@ -118,7 +118,7 @@ private struct ProtectedArtifactGrant: Decodable {
 /// JSONEncoder formatting, locale, escaped slashes or unordered dictionaries.
 final class ProtectedArtifactDecoder {
     static let shared = ProtectedArtifactDecoder()
-    static let maximumArtifactBytes = 50 * 1024 * 1024
+    static let maximumArtifactBytes = 150 * 1024 * 1024
     private static let artifactProtocol = "novax-artifact-v1"
     private static let wrapAlgorithm = "P256-ECDH-HKDF-SHA256-A256GCM"
     private let verifier: ServerSignatureVerifier
