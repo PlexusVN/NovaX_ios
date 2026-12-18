@@ -231,6 +231,34 @@ final class ForgeStudioStore: ObservableObject {
         }
     }
 
+    private func resolveForgeContainers(bundleIDs: [String]) async throws -> [String: URL] {
+        if ExploitSupportPolicy.currentRequiresDirectPreparation {
+            var cached: [String: URL] = [:]
+            var missing: [String] = []
+            for bundleID in bundleIDs {
+                if let path = IOS27ContainerSession.path(for: bundleID),
+                   ContainerStore.isApplicationContainerPath(path) {
+                    cached[bundleID] = URL(fileURLWithPath: path, isDirectory: true)
+                } else {
+                    missing.append(bundleID)
+                }
+            }
+            if missing.isEmpty {
+                return cached
+            }
+            if IOS27ContainerPreparation.shared.state != .ready || !IOS27ContainerPreparation.shared.didContinue {
+                await IOS27ContainerPreparation.shared.prepareIfNeeded(bundleIDs: missing, force: false)
+                if IOS27ContainerPreparation.shared.state == .ready {
+                    IOS27ContainerPreparation.shared.enterApplication()
+                }
+            }
+            let prepared = try await DevicePatchService.prepareContainers(bundleIDs: missing)
+            for (k, v) in prepared { cached[k] = v }
+            return cached
+        }
+        return try await DevicePatchService.prepareContainers(bundleIDs: bundleIDs)
+    }
+
     func apply(module: ForgeModule, auth: AuthManager) async {
         guard let pkg = phase(for: module).generatedPackage else { return }
         errors[module] = nil
@@ -260,7 +288,7 @@ final class ForgeStudioStore: ObservableObject {
                     self.savePersistedReceipt(nil, for: module)
                     self.phases[module] = .applied(pkg, nil)
                 } else {
-                    let roots = try await DevicePatchService.prepareContainers(bundleIDs: decoded.project.allBundleIdentifiers)
+                    let roots = try await self.resolveForgeContainers(bundleIDs: decoded.project.allBundleIdentifiers)
                     let networkGeneration = try await NetworkAccessGate.shared.requireAllowed()
                     try await AppIntegrityRuntime.shared.requireAllowed(force: true)
                     try NetworkAccessGate.shared.validateGeneration(networkGeneration)
@@ -315,7 +343,8 @@ final class ForgeStudioStore: ObservableObject {
         do {
             try await withExclusivePatchOperation { _ in
                 try await AppIntegrityRuntime.shared.requireAllowed(force: true)
-                let roots = try await DevicePatchService.prepareContainers(receipt: receipt)
+                let bundleIDs = try PatchTransaction.requiredBundleIdentifiers(for: receipt)
+                let roots = try await self.resolveForgeContainers(bundleIDs: bundleIDs)
                 try await DirectPatchExecutor.run(requiresNetwork: false, validation: {}) {
                     try IntegrityCommitBarrier.withCommit {
                         try DevicePatchService.restore(receipt: receipt, allowChangedTargets: true, preparedContainers: roots)
