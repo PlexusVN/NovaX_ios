@@ -1746,7 +1746,10 @@ enum DevicePatchService {
     }
     static func prepareContainers(bundleIDs: [String]) async throws -> [String: URL] {
         if ExploitSupportPolicy.currentRequiresDirectPreparation {
-            try await IOS27ContainerPreparation.shared.prepareAdditionalTargets(bundleIDs: bundleIDs)
+            let missing = bundleIDs.filter { IOS27ContainerSession.path(for: $0) == nil }
+            if !missing.isEmpty {
+                try await IOS27ContainerPreparation.shared.prepareAdditionalTargets(bundleIDs: missing)
+            }
         }
         let work = Task.detached(priority: .userInitiated) {
             var roots: [String: URL] = [:]

@@ -49,8 +49,8 @@ enum ForgeModulePhase {
     case generating
     case ready(ForgeGeneratedPackage)
     case applying(ForgeGeneratedPackage)
-    case applied(ForgeGeneratedPackage, PatchTransactionReceipt)
-    case restoring(ForgeGeneratedPackage, PatchTransactionReceipt)
+    case applied(ForgeGeneratedPackage?, PatchTransactionReceipt?)
+    case restoring(ForgeGeneratedPackage?, PatchTransactionReceipt?)
 
     var isBusy: Bool {
         switch self {
@@ -61,7 +61,9 @@ enum ForgeModulePhase {
 
     var generatedPackage: ForgeGeneratedPackage? {
         switch self {
-        case .ready(let pkg), .applying(let pkg), .applied(let pkg, _), .restoring(let pkg, _):
+        case .ready(let pkg), .applying(let pkg):
+            return pkg
+        case .applied(let pkg, _), .restoring(let pkg, _):
             return pkg
         case .idle, .generating:
             return nil
@@ -103,6 +105,47 @@ final class ForgeStudioStore: ObservableObject {
     @Published var skinFields: [ForgeSkinField] = []
     @Published var previewBaseURL: String = AppSecurityConfiguration.apiOrigin + "/forge-preview/"
     @Published var isLoadingCatalog = false
+    private var persistedReceipts: [ForgeModule: PatchTransactionReceipt] = [:]
+
+    private struct StoredForgeReceipt: Codable {
+        let id: UUID
+        let projectID: UUID
+        let journalPath: String
+    }
+
+    init() {
+        restorePersistedReceipts()
+    }
+
+    private func receiptStorageKey(for module: ForgeModule) -> String {
+        "novax.forge.applied.\(module.rawValue)"
+    }
+
+    private func restorePersistedReceipts() {
+        for module in ForgeModule.allCases {
+            guard let data = UserDefaults.standard.data(forKey: receiptStorageKey(for: module)),
+                  let stored = try? JSONDecoder().decode(StoredForgeReceipt.self, from: data) else { continue }
+            if let live = DevicePatchService.latestReceipt(projectID: stored.projectID) {
+                persistedReceipts[module] = live
+                phases[module] = .applied(nil, live)
+            } else {
+                UserDefaults.standard.removeObject(forKey: receiptStorageKey(for: module))
+            }
+        }
+    }
+
+    private func savePersistedReceipt(_ receipt: PatchTransactionReceipt?, for module: ForgeModule) {
+        if let receipt {
+            persistedReceipts[module] = receipt
+            let stored = StoredForgeReceipt(id: receipt.id, projectID: receipt.projectID, journalPath: receipt.journalURL.path)
+            if let data = try? JSONEncoder().encode(stored) {
+                UserDefaults.standard.set(data, forKey: receiptStorageKey(for: module))
+            }
+        } else {
+            persistedReceipts.removeValue(forKey: module)
+            UserDefaults.standard.removeObject(forKey: receiptStorageKey(for: module))
+        }
+    }
 
     func phase(for module: ForgeModule) -> ForgeModulePhase {
         phases[module] ?? .idle
@@ -182,6 +225,7 @@ final class ForgeStudioStore: ObservableObject {
             Haptics.success()
         } catch {
             phases[module] = .idle
+            reportForgeFailure(action: "Forge \(module.rawValue) generate", error: error, key: auth.licenseKey)
             errors[module] = sanitizeMessage(error)
             Haptics.error()
         }
@@ -194,55 +238,131 @@ final class ForgeStudioStore: ObservableObject {
         phases[module] = .applying(pkg)
         Haptics.light()
         do {
-            try await AppIntegrityRuntime.shared.requireAllowed(force: true)
-            _ = try await NetworkAccessGate.shared.requireAllowed()
-            let decoded = try PatchPackageCodec.decode(pkg.data, password: nil)
-            let receipt = try await Task.detached(priority: .userInitiated) {
-                try IntegrityCommitBarrier.withCommit {
-                    try DevicePatchService.apply(project: decoded.project)
+            try await withExclusivePatchOperation { operationID in
+                guard auth.authState == .verified else { throw FeaturePatchError.notAuthenticated }
+                let authRevision = auth.authenticationRevision
+                try await AppIntegrityRuntime.shared.requireAllowed(force: true)
+                let pkgData = pkg.data
+                let decoded = try await Task.detached(priority: .userInitiated) {
+                    try PatchPackageCodec.decode(pkgData, password: nil)
+                }.value
+
+                if StorageEngineCoordinator.shared.isAirLiftActive {
+                    try await StorageEngineCoordinator.shared.applyPatchProjectInOperation(
+                        decoded.project,
+                        operationID: operationID,
+                        validateAuthorization: {
+                            guard auth.authState == .verified, auth.authenticationRevision == authRevision else {
+                                throw FeaturePatchError.notAuthenticated
+                            }
+                        }
+                    )
+                    self.savePersistedReceipt(nil, for: module)
+                    self.phases[module] = .applied(pkg, nil)
+                } else {
+                    let roots = try await DevicePatchService.prepareContainers(bundleIDs: decoded.project.allBundleIdentifiers)
+                    let networkGeneration = try await NetworkAccessGate.shared.requireAllowed()
+                    try await AppIntegrityRuntime.shared.requireAllowed(force: true)
+                    try NetworkAccessGate.shared.validateGeneration(networkGeneration)
+                    guard auth.authState == .verified, auth.authenticationRevision == authRevision else {
+                        throw FeaturePatchError.notAuthenticated
+                    }
+                    let priorReceipt = self.persistedReceipts[module].flatMap {
+                        DevicePatchService.latestReceipt(projectID: $0.projectID)
+                    }
+                    let project = decoded.project
+                    let receipt: PatchTransactionReceipt = try await DirectPatchExecutor.run(validation: {
+                        try NetworkAccessGate.shared.validateGeneration(networkGeneration)
+                        guard auth.authState == .verified, auth.authenticationRevision == authRevision else {
+                            throw FeaturePatchError.notAuthenticated
+                        }
+                    }) {
+                        try IntegrityCommitBarrier.withCommit {
+                            if let priorReceipt {
+                                try DevicePatchService.restore(receipt: priorReceipt, allowChangedTargets: true, preparedContainers: roots)
+                            }
+                            return try DevicePatchService.apply(project: project, preparedContainers: roots)
+                        }
+                    }
+                    self.savePersistedReceipt(receipt, for: module)
+                    self.phases[module] = .applied(pkg, receipt)
                 }
-            }.value
-            phases[module] = .applied(pkg, receipt)
+            }
             notices[module] = "Đã kích hoạt cấu hình thành công."
             Haptics.success()
         } catch {
             phases[module] = .ready(pkg)
+            reportForgeFailure(action: "Forge \(module.rawValue) apply", error: error, key: auth.licenseKey)
             errors[module] = sanitizeMessage(error)
             Haptics.error()
         }
     }
 
     func restore(module: ForgeModule) async {
-        guard let pkg = phase(for: module).generatedPackage,
-              let receipt = phase(for: module).appliedReceipt else { return }
+        let pkg = phase(for: module).generatedPackage
+        let receipt = phase(for: module).appliedReceipt ?? persistedReceipts[module]
+        guard let receipt else {
+            if case .applied = phase(for: module) {
+                phases[module] = pkg.map { .ready($0) } ?? .idle
+                notices[module] = "Chọn mục Gốc / Khôi phục gốc rồi bấm Kích hoạt để đưa về mặc định."
+            }
+            return
+        }
         errors[module] = nil
         notices[module] = nil
         phases[module] = .restoring(pkg, receipt)
         Haptics.light()
         do {
-            try await AppIntegrityRuntime.shared.requireAllowed(force: true)
-            try await Task.detached(priority: .userInitiated) {
-                try IntegrityCommitBarrier.withCommit {
-                    try DevicePatchService.restore(receipt: receipt)
+            try await withExclusivePatchOperation { _ in
+                try await AppIntegrityRuntime.shared.requireAllowed(force: true)
+                let roots = try await DevicePatchService.prepareContainers(receipt: receipt)
+                try await DirectPatchExecutor.run(requiresNetwork: false, validation: {}) {
+                    try IntegrityCommitBarrier.withCommit {
+                        try DevicePatchService.restore(receipt: receipt, allowChangedTargets: true, preparedContainers: roots)
+                    }
                 }
-            }.value
-            phases[module] = .ready(pkg)
+            }
+            savePersistedReceipt(nil, for: module)
+            phases[module] = pkg.map { .ready($0) } ?? .idle
             notices[module] = "Đã đưa về trạng thái mặc định."
             Haptics.success()
         } catch {
             phases[module] = .applied(pkg, receipt)
+            reportForgeFailure(action: "Forge \(module.rawValue) restore", error: error, key: "")
             errors[module] = sanitizeMessage(error)
             Haptics.error()
         }
     }
 
+    private func reportForgeFailure(action: String, error: Error, key: String) {
+        let detail = "\(String(reflecting: type(of: error))): \(error.localizedDescription)"
+        let env = "provider=\(ExploitSupportPolicy.currentEffectiveAccessProvider) storage=\(ExploitSupportPolicy.currentEffectiveStorageMode) os=\(AppInfo.osVersion) (\(AppInfo.osBuild))"
+        log("forge: \(action) failed — \(detail) [\(env)]")
+        ClientErrorReporter.shared.report(
+            key: key,
+            action: action,
+            message: error.localizedDescription,
+            fullLog: "\(action)\n\(detail)\n\(env)\n\(String(reflecting: error))"
+        )
+    }
+
     private func sanitizeMessage(_ error: Error) -> String {
-        let raw = error.localizedDescription
-        let lower = raw.lowercased()
-        if lower.contains("patch") || lower.contains(".3105") || lower.contains("restore") || lower.contains("file") || lower.contains("plist") {
+        var text = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty {
             return "Không thể hoàn tất thiết lập lúc này. Vui lòng thử lại."
         }
-        return raw
+        let replacements: [(String, String)] = [
+            ("\\.3105", "gói"),
+            ("\\bpatch(es|ed|ing)?\\b", "cấu hình"),
+            ("\\brestore(d|ing)?\\b", "khôi phục"),
+            ("\\bfiles?\\b", "dữ liệu"),
+            ("\\bplist\\b", "cấu trúc"),
+            ("bản vá", "cấu hình")
+        ]
+        for (pattern, replacement) in replacements {
+            text = text.replacingOccurrences(of: pattern, with: replacement, options: [.regularExpression, .caseInsensitive])
+        }
+        return text
     }
 }
 
