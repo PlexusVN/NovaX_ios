@@ -426,7 +426,7 @@ private struct Forge3DPreviewWebView: UIViewRepresentable {
         view.scrollView.isScrollEnabled = false
         context.coordinator.lastPayload = payloadJSON
         let separator = baseURL.contains("?") ? "&" : "?"
-        if let url = URL(string: "\(baseURL)\(separator)view=\(viewKind)&v=3") {
+        if let url = URL(string: "\(baseURL)\(separator)view=\(viewKind)&v=4") {
             view.load(URLRequest(url: url))
         }
         return view
@@ -999,6 +999,95 @@ struct AimForgeTabView: View {
     }
 }
 
+// MARK: - Shared Scan & 7-Color Helpers
+
+private struct ScanColorPreset: Identifiable {
+    let id: String
+    let label: String
+    let tint: UInt32
+    let rim: UInt32
+    let scan: UInt32
+}
+
+private let sharedScanPresets: [ScanColorPreset] = [
+    ScanColorPreset(id: "cyber", label: "CYBER XANH", tint: 0x00FF8A, rim: 0x00E5FF, scan: 0xFFFFFF),
+    ScanColorPreset(id: "tim", label: "TÍM NEON", tint: 0xB02BFF, rim: 0xFF2BD6, scan: 0xE6D6FF),
+    ScanColorPreset(id: "do", label: "ĐỎ LỬA", tint: 0xFF2B1A, rim: 0xFF8A00, scan: 0xFFF2B0),
+    ScanColorPreset(id: "bang", label: "BĂNG GIÁ", tint: 0x9FE8FF, rim: 0xFFFFFF, scan: 0x7FFFE0)
+]
+
+private func cosineBandsGradient(bands: Int) -> LinearGradient {
+    let rawCount = max(2, min(40, bands * 7))
+    var stops: [Gradient.Stop] = []
+    stops.reserveCapacity(rawCount * 2)
+    for i in 0..<rawCount {
+        let t = floor((Double(i) / Double(rawCount)) * 7.0) / 7.0
+        let r = 0.5 + 0.5 * cos(2.0 * Double.pi * (t + 0.0))
+        let g = 0.5 + 0.5 * cos(2.0 * Double.pi * (t + 1.0 / 3.0))
+        let b = 0.5 + 0.5 * cos(2.0 * Double.pi * (t + 2.0 / 3.0))
+        let col = Color(red: max(0, min(1, r)), green: max(0, min(1, g)), blue: max(0, min(1, b)))
+        let p0 = Double(i) / Double(rawCount)
+        let p1 = Double(i + 1) / Double(rawCount)
+        stops.append(.init(color: col, location: p0))
+        stops.append(.init(color: col, location: p1))
+    }
+    return LinearGradient(stops: stops, startPoint: .leading, endPoint: .trailing)
+}
+
+private func forgeColorRow(title: String, color: Binding<Color>, onChange: (() -> Void)? = nil) -> some View {
+    HStack {
+        Text(title)
+            .font(.system(size: 13.5, weight: .medium))
+            .foregroundColor(AppTheme.gamingText)
+        Spacer()
+        Text(color.wrappedValue.toHexString())
+            .font(.system(size: 12, weight: .medium, design: .monospaced))
+            .foregroundColor(AppTheme.gamingTextSecondary)
+        ColorPicker("", selection: Binding(
+            get: { color.wrappedValue },
+            set: { newVal in
+                color.wrappedValue = newVal
+                onChange?()
+            }
+        ), supportsOpacity: false)
+        .labelsHidden()
+    }
+}
+
+private func forgeSliderRow(title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double, format: String, onChange: (() -> Void)? = nil) -> some View {
+    VStack(spacing: 6) {
+        HStack {
+            Text(title)
+                .font(.system(size: 13))
+                .foregroundColor(AppTheme.gamingTextSecondary)
+            Spacer()
+            Text(String(format: format, value.wrappedValue))
+                .font(.system(size: 12.5, weight: .bold, design: .monospaced))
+                .foregroundColor(AppTheme.gamingBlueBright)
+        }
+        Slider(value: Binding(
+            get: { value.wrappedValue },
+            set: { newVal in
+                value.wrappedValue = newVal
+                onChange?()
+            }
+        ), in: range, step: step)
+        .tint(AppTheme.gamingBlueBright)
+    }
+}
+
+private func forgeStatItem(value: String, label: String) -> some View {
+    VStack(spacing: 2) {
+        Text(value)
+            .font(.system(size: 18, weight: .heavy, design: .rounded))
+            .foregroundColor(.white)
+        Text(label)
+            .font(.system(size: 10.5, weight: .medium))
+            .foregroundColor(AppTheme.gamingTextSecondary)
+    }
+    .frame(maxWidth: .infinity)
+}
+
 // MARK: - 2. XrayForge (Shader) Tab with Live 3D Gun & Gloo Wall
 
 struct ShaderForgeTabView: View {
@@ -1014,8 +1103,24 @@ struct ShaderForgeTabView: View {
     @State private var outlineWidth: Double = 4.0
     @State private var decalAlpha: Double = 1.0
 
+    // SCAN (Hologram) states
+    @State private var scanPreset = "cyber"
+    @State private var scanTint = Color(hex: 0x00FF8A)
+    @State private var scanRim = Color(hex: 0x00E5FF)
+    @State private var scanColor = Color(hex: 0xFFFFFF)
+    @State private var scanLineX: Double = 100
+    @State private var scanLineY: Double = 100
+    @State private var scanThickness: Double = 50
+    @State private var scanSpeed: Double = 1.0
+    @State private var scanGlitch: Double = 0.5
+
+    // 7 MÀU (Rainbow) states
+    @State private var sevenBands: Double = 10
+    @State private var sevenSpeed: Double = 3.0
+    @State private var sevenRim = Color(hex: 0x000000)
+
     private let modes: [(id: String, label: String)] = [
-        ("single", "1 MÀU (XRAY)"),
+        ("single", "1 MÀU"),
         ("scan", "SCAN"),
         ("seven", "7 MÀU"),
         ("restore", "GỐC")
@@ -1028,11 +1133,29 @@ struct ShaderForgeTabView: View {
     ]
 
     private var previewPayloadJSON: String {
-        let m = mode
-        let x = xrayColor.toHexString()
-        let o = outlineColor.toHexString()
-        let d = decalColor.toHexString()
-        return "{\"mode\":\"\(m)\",\"xray\":\"\(x)\",\"outline\":\"\(o)\",\"decal\":\"\(d)\",\"alpha\":\(String(format: "%.2f", decalAlpha)),\"width\":\(String(format: "%.1f", outlineWidth))}"
+        var obj: [String: Any] = [
+            "mode": mode,
+            "xray": xrayColor.toHexString(),
+            "outline": outlineColor.toHexString(),
+            "decal": decalColor.toHexString(),
+            "alpha": decalAlpha,
+            "width": outlineWidth,
+            "tint": scanTint.toHexString(),
+            "scanColor": scanColor.toHexString(),
+            "lineX": scanLineX,
+            "lineY": scanLineY,
+            "thickness": scanThickness,
+            "speed": scanSpeed,
+            "glitch": scanGlitch,
+            "bands": sevenBands,
+            "bandSpeed": sevenSpeed
+        ]
+        obj["rim"] = (mode == "seven" ? sevenRim : scanRim).toHexString()
+        if let data = try? JSONSerialization.data(withJSONObject: obj),
+           let str = String(data: data, encoding: .utf8) {
+            return str
+        }
+        return "{\"mode\":\"\(mode)\"}"
     }
 
     var body: some View {
@@ -1049,7 +1172,7 @@ struct ShaderForgeTabView: View {
                             mode = m.id
                         } label: {
                             Text(m.label)
-                                .font(.system(size: 11, weight: .bold, design: .rounded))
+                                .font(.system(size: 11.5, weight: .bold, design: .rounded))
                                 .foregroundColor(selected ? Color(hex: 0x030712) : AppTheme.gamingTextSecondary)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 36)
@@ -1066,7 +1189,7 @@ struct ShaderForgeTabView: View {
 
                 // Live 3D Rotatable Gun + Gloo Wall Preview
                 Forge3DPreviewWebView(baseURL: store.previewBaseURL, viewKind: "shader", payloadJSON: previewPayloadJSON)
-                    .frame(height: 215)
+                    .frame(height: 225)
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(AppTheme.gamingBorderGradient, lineWidth: 1))
                     .shadow(color: Color.black.opacity(0.4), radius: 18, x: 0, y: 8)
@@ -1115,10 +1238,8 @@ struct ShaderForgeTabView: View {
                                     decalColor = .randomVibrant()
                                 } label: {
                                     HStack(spacing: 6) {
-                                        Image(systemName: "dice.fill")
-                                            .font(.system(size: 12))
-                                        Text("NGẪU NHIÊN")
-                                            .font(.system(size: 11.5, weight: .bold))
+                                        Image(systemName: "dice.fill").font(.system(size: 12))
+                                        Text("NGẪU NHIÊN").font(.system(size: 11.5, weight: .bold))
                                     }
                                     .foregroundColor(AppTheme.gamingBlueBright)
                                     .frame(maxWidth: .infinity)
@@ -1141,31 +1262,205 @@ struct ShaderForgeTabView: View {
                                     .foregroundColor(.white)
                                 Spacer()
                             }
-                            colorRow(title: "Màu ruột súng", color: $xrayColor)
+                            forgeColorRow(title: "Màu ruột súng", color: $xrayColor) { activePreset = "custom" }
                             Divider().background(AppTheme.gamingBorder)
-                            colorRow(title: "Màu viền", color: $outlineColor)
+                            forgeColorRow(title: "Màu viền", color: $outlineColor) { activePreset = "custom" }
                             Divider().background(AppTheme.gamingBorder)
-                            colorRow(title: "Màu decal (bom keo)", color: $decalColor)
+                            forgeColorRow(title: "Màu decal (bom keo)", color: $decalColor) { activePreset = "custom" }
                             Divider().background(AppTheme.gamingBorder)
-
-                            VStack(spacing: 6) {
-                                HStack {
-                                    Text("Độ đậm (bom keo)").font(.system(size: 13)).foregroundColor(AppTheme.gamingTextSecondary)
-                                    Spacer()
-                                    Text(String(format: "%.2f", decalAlpha)).font(.system(size: 12.5, weight: .bold, design: .monospaced)).foregroundColor(AppTheme.gamingBlueBright)
-                                }
-                                Slider(value: $decalAlpha, in: 0.1...1.0, step: 0.05).tint(AppTheme.gamingBlueBright)
-                            }
-
-                            VStack(spacing: 6) {
-                                HStack {
-                                    Text("Độ dày viền").font(.system(size: 13)).foregroundColor(AppTheme.gamingTextSecondary)
-                                    Spacer()
-                                    Text(String(format: "%.1f", outlineWidth)).font(.system(size: 12.5, weight: .bold, design: .monospaced)).foregroundColor(AppTheme.gamingBlueBright)
-                                }
-                                Slider(value: $outlineWidth, in: 1.0...10.0, step: 0.5).tint(AppTheme.gamingBlueBright)
-                            }
+                            forgeSliderRow(title: "Độ đậm (bom keo)", value: $decalAlpha, range: 0.05...1.0, step: 0.05, format: "%.2f")
+                            forgeSliderRow(title: "Độ dày viền", value: $outlineWidth, range: 1.0...10.0, step: 0.5, format: "%.1f")
                         }
+                    }
+
+                    forgeGlassCard {
+                        HStack {
+                            forgeStatItem(value: "3", label: "shader đổi màu")
+                            Divider().frame(height: 28).background(AppTheme.gamingBorder)
+                            forgeStatItem(value: "16", label: "byte mỗi shader")
+                            Divider().frame(height: 28).background(AppTheme.gamingBorder)
+                            forgeStatItem(value: "1.65", label: "MB dữ liệu")
+                        }
+                    }
+                } else if mode == "scan" {
+                    // SCAN Presets
+                    forgeGlassCard {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Bản màu scan")
+                                .font(.system(size: 14, weight: .bold, design: .rounded))
+                                .foregroundColor(.white)
+
+                            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                                ForEach(sharedScanPresets) { p in
+                                    let active = scanPreset == p.id
+                                    Button {
+                                        Haptics.selection()
+                                        scanPreset = p.id
+                                        scanTint = Color(hex: p.tint)
+                                        scanRim = Color(hex: p.rim)
+                                        scanColor = Color(hex: p.scan)
+                                    } label: {
+                                        HStack(spacing: 6) {
+                                            Circle()
+                                                .fill(Color(hex: p.tint))
+                                                .overlay(Circle().stroke(Color(hex: p.rim), lineWidth: 1.8))
+                                                .frame(width: 13, height: 13)
+                                            Text(p.label)
+                                                .font(.system(size: 11.5, weight: .bold))
+                                                .foregroundColor(active ? Color(hex: 0x030712) : .white)
+                                        }
+                                        .frame(maxWidth: .infinity)
+                                        .frame(height: 36)
+                                        .background(active ? Color.white : Color(hex: 0x071122))
+                                        .overlay(Capsule().stroke(active ? Color.white : AppTheme.gamingBorder, lineWidth: 1))
+                                        .clipShape(Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+
+                            Button {
+                                Haptics.selection()
+                                scanPreset = "custom"
+                                scanTint = .randomVibrant()
+                                scanRim = .randomVibrant()
+                                scanColor = .randomVibrant()
+                                decalColor = .randomVibrant()
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "dice.fill").font(.system(size: 12))
+                                    Text("NGẪU NHIÊN").font(.system(size: 11.5, weight: .bold))
+                                }
+                                .foregroundColor(AppTheme.gamingBlueBright)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 36)
+                                .background(Color(hex: 0x071122))
+                                .overlay(Capsule().stroke(AppTheme.gamingBlueBright.opacity(0.45), lineWidth: 1))
+                                .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    // SCAN Colors + Bom keo
+                    forgeGlassCard {
+                        VStack(spacing: 13) {
+                            HStack {
+                                Text("Màu tùy chỉnh")
+                                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                                    .foregroundColor(.white)
+                                Spacer()
+                            }
+                            forgeColorRow(title: "Màu thân", color: $scanTint) { scanPreset = "custom" }
+                            Divider().background(AppTheme.gamingBorder)
+                            forgeColorRow(title: "Màu viền", color: $scanRim) { scanPreset = "custom" }
+                            Divider().background(AppTheme.gamingBorder)
+                            forgeColorRow(title: "Màu vạch quét", color: $scanColor) { scanPreset = "custom" }
+                            Divider().background(AppTheme.gamingBorder)
+                            forgeColorRow(title: "Màu decal (bom keo)", color: $decalColor)
+                            forgeSliderRow(title: "Độ đậm (bom keo)", value: $decalAlpha, range: 0.05...1.0, step: 0.05, format: "%.2f")
+                        }
+                    }
+
+                    // SCAN Parameters
+                    forgeGlassCard {
+                        VStack(spacing: 12) {
+                            HStack {
+                                Text("Tham số quét")
+                                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                                    .foregroundColor(.white)
+                                Spacer()
+                            }
+                            forgeSliderRow(title: "Mật độ vạch dọc", value: $scanLineX, range: 0...300, step: 1, format: "%.0f") { scanPreset = "custom" }
+                            forgeSliderRow(title: "Mật độ vạch ngang", value: $scanLineY, range: 0...300, step: 1, format: "%.0f") { scanPreset = "custom" }
+                            forgeSliderRow(title: "Độ dày vạch", value: $scanThickness, range: 0...200, step: 1, format: "%.0f") { scanPreset = "custom" }
+                            forgeSliderRow(title: "Tốc độ quét", value: $scanSpeed, range: 0...20, step: 0.5, format: "%.1f") { scanPreset = "custom" }
+                            forgeSliderRow(title: "Méo / glitch", value: $scanGlitch, range: 0...3, step: 0.05, format: "%.2f") { scanPreset = "custom" }
+                        }
+                    }
+
+                    forgeGlassCard {
+                        HStack {
+                            forgeStatItem(value: "17", label: "shader hologram")
+                            Divider().frame(height: 28).background(AppTheme.gamingBorder)
+                            forgeStatItem(value: "52", label: "byte màu")
+                            Divider().frame(height: 28).background(AppTheme.gamingBorder)
+                            forgeStatItem(value: "1.65", label: "MB dữ liệu")
+                        }
+                    }
+                } else if mode == "seven" {
+                    // 7 MÀU Customizer
+                    forgeGlassCard {
+                        VStack(spacing: 13) {
+                            HStack {
+                                Text("Tùy chỉnh cầu vồng")
+                                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                                    .foregroundColor(.white)
+                                Spacer()
+                                Button {
+                                    Haptics.selection()
+                                    sevenRim = .randomVibrant()
+                                    decalColor = .randomVibrant()
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "dice.fill").font(.system(size: 11))
+                                        Text("NGẪU NHIÊN").font(.system(size: 10.5, weight: .bold))
+                                    }
+                                    .foregroundColor(AppTheme.gamingBlueBright)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(Color(hex: 0x071122))
+                                    .overlay(Capsule().stroke(AppTheme.gamingBlueBright.opacity(0.45), lineWidth: 1))
+                                    .clipShape(Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
+
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(cosineBandsGradient(bands: Int(sevenBands)))
+                                .frame(height: 16)
+                                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Color.white.opacity(0.2), lineWidth: 0.8))
+
+                            forgeSliderRow(title: "Số dải màu", value: $sevenBands, range: 1...20, step: 1, format: "%.0f")
+                            forgeSliderRow(title: "Tốc độ đổi màu", value: $sevenSpeed, range: 0...10, step: 0.1, format: "%.1f")
+                            Divider().background(AppTheme.gamingBorder)
+                            forgeColorRow(title: "Màu viền", color: $sevenRim)
+                        }
+                    }
+
+                    forgeGlassCard {
+                        VStack(spacing: 13) {
+                            HStack {
+                                Text("Bom keo (decal)")
+                                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                                    .foregroundColor(.white)
+                                Spacer()
+                            }
+                            forgeColorRow(title: "Màu decal (bom keo)", color: $decalColor)
+                            forgeSliderRow(title: "Độ đậm (bom keo)", value: $decalAlpha, range: 0.05...1.0, step: 0.05, format: "%.2f")
+                        }
+                    }
+
+                    forgeGlassCard {
+                        HStack {
+                            forgeStatItem(value: "\(min(70, Int(sevenBands) * 7))", label: "dải màu")
+                            Divider().frame(height: 28).background(AppTheme.gamingBorder)
+                            forgeStatItem(value: String(format: "%.1f", sevenSpeed), label: "tốc độ")
+                            Divider().frame(height: 28).background(AppTheme.gamingBorder)
+                            forgeStatItem(value: "1.65", label: "MB dữ liệu")
+                        }
+                    }
+                } else {
+                    forgeGlassCard {
+                        HStack(spacing: 10) {
+                            Image(systemName: "arrow.uturn.backward.circle.fill")
+                                .font(.system(size: 18))
+                                .foregroundColor(AppTheme.gamingBlueBright)
+                            Text("Chế độ Gốc sẽ đưa giao diện vũ khí và bom keo về mặc định ban đầu.")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundColor(AppTheme.gamingTextSecondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
 
@@ -1173,14 +1468,42 @@ struct ShaderForgeTabView: View {
                     module: .shader,
                     store: store,
                     onGenerate: {
-                        let opts: [String: Any] = [
-                            "mode": mode,
-                            "xray_color": xrayColor.toHexString(),
-                            "outline_color": outlineColor.toHexString(),
-                            "decal_color": decalColor.toHexString(),
-                            "outline_width": outlineWidth,
-                            "decal_alpha": decalAlpha
-                        ]
+                        let opts: [String: Any]
+                        if mode == "scan" {
+                            opts = [
+                                "mode": "scan",
+                                "tint_color": scanTint.toHexString(),
+                                "rim_color": scanRim.toHexString(),
+                                "scan_color": scanColor.toHexString(),
+                                "line_x": scanLineX,
+                                "line_y": scanLineY,
+                                "thickness": scanThickness,
+                                "speed": scanSpeed,
+                                "glitch": scanGlitch,
+                                "decal_color": decalColor.toHexString(),
+                                "decal_alpha": decalAlpha
+                            ]
+                        } else if mode == "seven" {
+                            opts = [
+                                "mode": "seven",
+                                "bands": Int(sevenBands),
+                                "speed": sevenSpeed,
+                                "rim_color": sevenRim.toHexString(),
+                                "decal_color": decalColor.toHexString(),
+                                "decal_alpha": decalAlpha
+                            ]
+                        } else if mode == "restore" {
+                            opts = ["mode": "restore"]
+                        } else {
+                            opts = [
+                                "mode": "single",
+                                "xray_color": xrayColor.toHexString(),
+                                "outline_color": outlineColor.toHexString(),
+                                "decal_color": decalColor.toHexString(),
+                                "outline_width": outlineWidth,
+                                "decal_alpha": decalAlpha
+                            ]
+                        }
                         Task { await store.generate(module: .shader, options: opts, auth: authManager) }
                     },
                     onApply: { Task { await store.apply(module: .shader, auth: authManager) } },
@@ -1190,20 +1513,6 @@ struct ShaderForgeTabView: View {
             .padding(.horizontal, 18)
             .padding(.top, 10)
             .padding(.bottom, 120)
-        }
-    }
-
-    private func colorRow(title: String, color: Binding<Color>) -> some View {
-        HStack {
-            Text(title)
-                .font(.system(size: 13.5, weight: .medium))
-                .foregroundColor(AppTheme.gamingText)
-            Spacer()
-            Text(color.wrappedValue.toHexString())
-                .font(.system(size: 12, weight: .medium, design: .monospaced))
-                .foregroundColor(AppTheme.gamingTextSecondary)
-            ColorPicker("", selection: color, supportsOpacity: false)
-                .labelsHidden()
         }
     }
 }
@@ -1218,6 +1527,21 @@ struct ChamsForgeTabView: View {
     @State private var mode = "single"
     @State private var activePreset = "do"
     @State private var chamsColor = Color(hex: 0xFF4015)
+
+    // SCAN (Hologram) states — character mirrors tint to rim just like web
+    @State private var scanPreset = "cyber"
+    @State private var scanTint = Color(hex: 0x00FF8A)
+    @State private var scanColor = Color(hex: 0xFFFFFF)
+    @State private var scanLineX: Double = 100
+    @State private var scanLineY: Double = 100
+    @State private var scanThickness: Double = 50
+    @State private var scanSpeed: Double = 10.0
+    @State private var scanGlitch: Double = 0.5
+
+    // 7 MÀU (Rainbow) states
+    @State private var sevenBands: Double = 10
+    @State private var sevenSpeed: Double = 3.0
+    @State private var sevenRim = Color(hex: 0x00FFFF)
 
     private let modes: [(id: String, label: String)] = [
         ("single", "1 MÀU"),
@@ -1234,7 +1558,25 @@ struct ChamsForgeTabView: View {
     ]
 
     private var previewPayloadJSON: String {
-        "{\"mode\":\"\(mode)\",\"color\":\"\(chamsColor.toHexString())\"}"
+        let obj: [String: Any] = [
+            "mode": mode,
+            "color": chamsColor.toHexString(),
+            "tint": scanTint.toHexString(),
+            "scanColor": scanColor.toHexString(),
+            "lineX": scanLineX,
+            "lineY": scanLineY,
+            "thickness": scanThickness,
+            "speed": scanSpeed,
+            "glitch": scanGlitch,
+            "bands": sevenBands,
+            "bandSpeed": sevenSpeed,
+            "rim": (mode == "seven" ? sevenRim : scanTint).toHexString()
+        ]
+        if let data = try? JSONSerialization.data(withJSONObject: obj),
+           let str = String(data: data, encoding: .utf8) {
+            return str
+        }
+        return "{\"mode\":\"\(mode)\"}"
     }
 
     var body: some View {
@@ -1266,7 +1608,7 @@ struct ChamsForgeTabView: View {
                 .clipShape(Capsule())
 
                 Forge3DPreviewWebView(baseURL: store.previewBaseURL, viewKind: "chams", payloadJSON: previewPayloadJSON)
-                    .frame(height: 220)
+                    .frame(height: 230)
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(AppTheme.gamingBorderGradient, lineWidth: 1))
                     .shadow(color: Color.black.opacity(0.4), radius: 18, x: 0, y: 8)
@@ -1300,22 +1642,179 @@ struct ChamsForgeTabView: View {
                                     }
                                     .buttonStyle(.plain)
                                 }
+
+                                Button {
+                                    Haptics.selection()
+                                    activePreset = "random"
+                                    chamsColor = .randomVibrant()
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: "dice.fill").font(.system(size: 11.5))
+                                        Text("NGẪU NHIÊN").font(.system(size: 11, weight: .bold))
+                                    }
+                                    .foregroundColor(AppTheme.gamingBlueBright)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 36)
+                                    .background(Color(hex: 0x071122))
+                                    .overlay(Capsule().stroke(AppTheme.gamingBlueBright.opacity(0.45), lineWidth: 1))
+                                    .clipShape(Capsule())
+                                }
+                                .buttonStyle(.plain)
                             }
 
                             Divider().background(AppTheme.gamingBorder)
-
-                            HStack {
-                                Text("Màu tùy chỉnh (_MaskColor)")
-                                    .font(.system(size: 13.5, weight: .medium))
-                                    .foregroundColor(AppTheme.gamingText)
-                                Spacer()
-                                Text(chamsColor.toHexString())
-                                    .font(.system(size: 12, weight: .medium, design: .monospaced))
-                                    .foregroundColor(AppTheme.gamingTextSecondary)
-                                ColorPicker("", selection: $chamsColor, supportsOpacity: false)
-                                    .labelsHidden()
-                            }
+                            forgeColorRow(title: "Màu tùy chỉnh (_MaskColor)", color: $chamsColor) { activePreset = "custom" }
                         }
+                    }
+
+                    forgeGlassCard {
+                        HStack {
+                            forgeStatItem(value: "47", label: "vị trí màu")
+                            Divider().frame(height: 28).background(AppTheme.gamingBorder)
+                            forgeStatItem(value: "0.38", label: "MB dữ liệu")
+                        }
+                    }
+                } else if mode == "scan" {
+                    forgeGlassCard {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Bản màu scan")
+                                .font(.system(size: 14, weight: .bold, design: .rounded))
+                                .foregroundColor(.white)
+
+                            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                                ForEach(sharedScanPresets) { p in
+                                    let active = scanPreset == p.id
+                                    Button {
+                                        Haptics.selection()
+                                        scanPreset = p.id
+                                        scanTint = Color(hex: p.tint)
+                                        scanColor = Color(hex: p.scan)
+                                    } label: {
+                                        HStack(spacing: 6) {
+                                            Circle()
+                                                .fill(Color(hex: p.tint))
+                                                .overlay(Circle().stroke(Color(hex: p.scan), lineWidth: 1.4))
+                                                .frame(width: 13, height: 13)
+                                            Text(p.label)
+                                                .font(.system(size: 11.5, weight: .bold))
+                                                .foregroundColor(active ? Color(hex: 0x030712) : .white)
+                                        }
+                                        .frame(maxWidth: .infinity)
+                                        .frame(height: 36)
+                                        .background(active ? Color.white : Color(hex: 0x071122))
+                                        .overlay(Capsule().stroke(active ? Color.white : AppTheme.gamingBorder, lineWidth: 1))
+                                        .clipShape(Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+
+                            Button {
+                                Haptics.selection()
+                                scanPreset = "custom"
+                                scanTint = .randomVibrant()
+                                scanColor = .randomVibrant()
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "dice.fill").font(.system(size: 12))
+                                    Text("NGẪU NHIÊN").font(.system(size: 11.5, weight: .bold))
+                                }
+                                .foregroundColor(AppTheme.gamingBlueBright)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 36)
+                                .background(Color(hex: 0x071122))
+                                .overlay(Capsule().stroke(AppTheme.gamingBlueBright.opacity(0.45), lineWidth: 1))
+                                .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    forgeGlassCard {
+                        VStack(spacing: 13) {
+                            HStack {
+                                Text("Màu tùy chỉnh")
+                                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                                    .foregroundColor(.white)
+                                Spacer()
+                            }
+                            forgeColorRow(title: "Màu thân", color: $scanTint) { scanPreset = "custom" }
+                            Divider().background(AppTheme.gamingBorder)
+                            forgeColorRow(title: "Màu vạch quét", color: $scanColor) { scanPreset = "custom" }
+                            Text("Viền nhân vật tự đồng bộ theo màu thân để tránh bị ghi đè.")
+                                .font(.system(size: 11))
+                                .foregroundColor(AppTheme.gamingTextSecondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+
+                    forgeGlassCard {
+                        VStack(spacing: 12) {
+                            HStack {
+                                Text("Tham số quét")
+                                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                                    .foregroundColor(.white)
+                                Spacer()
+                            }
+                            forgeSliderRow(title: "Mật độ vạch dọc", value: $scanLineX, range: 0...300, step: 1, format: "%.0f") { scanPreset = "custom" }
+                            forgeSliderRow(title: "Mật độ vạch ngang", value: $scanLineY, range: 0...300, step: 1, format: "%.0f") { scanPreset = "custom" }
+                            forgeSliderRow(title: "Độ dày vạch", value: $scanThickness, range: 0...200, step: 1, format: "%.0f") { scanPreset = "custom" }
+                            forgeSliderRow(title: "Tốc độ quét", value: $scanSpeed, range: 0...20, step: 0.5, format: "%.1f") { scanPreset = "custom" }
+                            forgeSliderRow(title: "Méo / glitch", value: $scanGlitch, range: 0...3, step: 0.05, format: "%.2f") { scanPreset = "custom" }
+                        }
+                    }
+
+                    forgeGlassCard {
+                        HStack {
+                            forgeStatItem(value: "6", label: "shader hologram")
+                            Divider().frame(height: 28).background(AppTheme.gamingBorder)
+                            forgeStatItem(value: "52", label: "byte màu")
+                            Divider().frame(height: 28).background(AppTheme.gamingBorder)
+                            forgeStatItem(value: "0.38", label: "MB dữ liệu")
+                        }
+                    }
+                } else if mode == "seven" {
+                    forgeGlassCard {
+                        VStack(spacing: 13) {
+                            HStack {
+                                Text("Tùy chỉnh cầu vồng")
+                                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                                    .foregroundColor(.white)
+                                Spacer()
+                            }
+
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(cosineBandsGradient(bands: Int(sevenBands)))
+                                .frame(height: 16)
+                                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Color.white.opacity(0.2), lineWidth: 0.8))
+
+                            forgeSliderRow(title: "Số dải màu", value: $sevenBands, range: 1...20, step: 1, format: "%.0f")
+                            forgeSliderRow(title: "Tốc độ đổi màu", value: $sevenSpeed, range: 0...10, step: 0.1, format: "%.1f")
+                            Divider().background(AppTheme.gamingBorder)
+                            forgeColorRow(title: "Màu viền", color: $sevenRim)
+                        }
+                    }
+
+                    forgeGlassCard {
+                        HStack {
+                            forgeStatItem(value: "\(min(70, Int(sevenBands) * 7))", label: "dải màu")
+                            Divider().frame(height: 28).background(AppTheme.gamingBorder)
+                            forgeStatItem(value: String(format: "%.1f", sevenSpeed), label: "tốc độ")
+                            Divider().frame(height: 28).background(AppTheme.gamingBorder)
+                            forgeStatItem(value: "0.38", label: "MB dữ liệu")
+                        }
+                    }
+                } else {
+                    forgeGlassCard {
+                        HStack(spacing: 10) {
+                            Image(systemName: "arrow.uturn.backward.circle.fill")
+                                .font(.system(size: 18))
+                                .foregroundColor(AppTheme.gamingBlueBright)
+                            Text("Chế độ Gốc sẽ đưa hiển thị nhân vật về mặc định ban đầu.")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundColor(AppTheme.gamingTextSecondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
 
@@ -1323,7 +1822,33 @@ struct ChamsForgeTabView: View {
                     module: .chams,
                     store: store,
                     onGenerate: {
-                        let opts: [String: Any] = ["mode": mode == "seven" ? "single" : mode, "color": chamsColor.toHexString()]
+                        let opts: [String: Any]
+                        if mode == "scan" {
+                            opts = [
+                                "mode": "scan",
+                                "tint_color": scanTint.toHexString(),
+                                "scan_color": scanColor.toHexString(),
+                                "line_x": scanLineX,
+                                "line_y": scanLineY,
+                                "thickness": scanThickness,
+                                "speed": scanSpeed,
+                                "glitch": scanGlitch
+                            ]
+                        } else if mode == "seven" {
+                            opts = [
+                                "mode": "seven",
+                                "bands": Int(sevenBands),
+                                "speed": sevenSpeed,
+                                "rim_color": sevenRim.toHexString()
+                            ]
+                        } else if mode == "restore" {
+                            opts = ["mode": "restore"]
+                        } else {
+                            opts = [
+                                "mode": "single",
+                                "color": chamsColor.toHexString()
+                            ]
+                        }
                         Task { await store.generate(module: .chams, options: opts, auth: authManager) }
                     },
                     onApply: { Task { await store.apply(module: .chams, auth: authManager) } },
