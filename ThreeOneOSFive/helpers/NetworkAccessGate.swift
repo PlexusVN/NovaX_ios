@@ -28,10 +28,10 @@ enum NetworkAccessError: LocalizedError {
 struct NetworkAccessPolicy {
     static let pollingInterval: TimeInterval = 5
     static let localProxyPollingInterval: TimeInterval = 0.25
-    // Permit long-running encrypted Forge transfers (50-100 MB over mobile)
-    // without falsely expiring the generation mid-download; local proxy checks
-    // still run every 0.25s and TLS probes still run every 5s.
-    static let leaseDuration: TimeInterval = 120
+    // Permit a full bounded 10-second reprobe plus scheduling margin after the
+    // next five-second poll starts; a healthy 2s mobile RTT must not cancel
+    // every in-flight API request at the old six-second boundary.
+    static let leaseDuration: TimeInterval = 17
     enum State: Equatable { case checking, allowed, blocked, unavailable }
     private(set) var state: State = .checking
     private(set) var generation: UInt64 = 0
