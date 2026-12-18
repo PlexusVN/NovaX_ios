@@ -169,8 +169,8 @@ final class SecureAPIClient {
         configuration.urlCredentialStorage = nil
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-        configuration.timeoutIntervalForRequest = 20
-        configuration.timeoutIntervalForResource = 180
+        configuration.timeoutIntervalForRequest = 60
+        configuration.timeoutIntervalForResource = 300
         return URLSession(configuration: configuration,
                                     delegate: CertPinningDelegate.shared, delegateQueue: nil)
     }

@@ -272,7 +272,10 @@ final class NetworkAccessGate: ObservableObject {
             do { try await sleep(self?.policy.maximumAge ?? NetworkAccessPolicy.leaseDuration) } catch { return }
             guard let self, self.active, !Task.isCancelled,
                   self.policy.allowedAt == verifiedAt, !self.policy.isAllowed(now: self.clock()) else { return }
-            self.invalidate(.checking)
+            // Routine lease expiry re-verifies silently without killing active large transfers.
+            self.policy.invalidate(.checking, detail: nil)
+            self.publish()
+            await self.checkNow()
         }
     }
 

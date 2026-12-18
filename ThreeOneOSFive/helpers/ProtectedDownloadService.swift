@@ -799,7 +799,7 @@ final class ProtectedDownloadService: ObservableObject {
             let (contentData, nonce) = try await post("/api/v2/forge/generate",
                 body: ["module": module, "options": options], signed: true, purpose: nil)
             let contentTime = lastResponseTime
-            guard contentData.count <= 72 * 1024 * 1024 else { throw ProtectedDownloadError.invalidResponse(at: "DL17") }
+            guard contentData.count <= 210 * 1024 * 1024 else { throw ProtectedDownloadError.invalidResponse(at: "DL17") }
             try requireCurrentLicense(auth)
             guard let identity, let deviceID = try identity.persistedEnrollmentID() else {
                 throw DeviceIdentityError.identityMissing
