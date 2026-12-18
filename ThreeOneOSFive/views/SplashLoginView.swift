@@ -10,6 +10,22 @@
 import SwiftUI
 import UIKit
 
+private struct LoginLogoFrameKey: PreferenceKey {
+    static var defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let next = nextValue()
+        if next != .zero { value = next }
+    }
+}
+
+private struct SplashCenterKey: PreferenceKey {
+    static var defaultValue: CGPoint = .zero
+    static func reduce(value: inout CGPoint, nextValue: () -> CGPoint) {
+        let next = nextValue()
+        if next != .zero { value = next }
+    }
+}
+
 struct SplashLoginView: View {
     @ObservedObject var auth: AuthManager
     @EnvironmentObject var appState: AppState
@@ -40,10 +56,13 @@ struct SplashLoginView: View {
     @State private var formOpacity: Double = 0.0
     @State private var formOffset: CGFloat = 18
 
+    // Smooth GPU logo morph (98 -> 68) without ScrollView insertion lag
+    @State private var splashLogoCenter: CGPoint = .zero
+    @State private var loginLogoRect: CGRect = .zero
+    @State private var morphStarted: Bool = false
+
     @State private var showKey: Bool = false
     @State private var showCommunityAlert: Bool = false
-
-    @Namespace private var logoNamespace
     private static var hasCompletedInitialSplash = false
 
     init(auth: AuthManager) {
@@ -61,17 +80,57 @@ struct SplashLoginView: View {
         ZStack {
             GamingBackdrop()
 
-            if phase != .loading {
-                loginView
-                    .zIndex(1)
-            }
+            // Always mounted so ScrollView layout never hitches during transition
+            loginView
+                .opacity(phase == .loading ? 0 : 1)
+                .allowsHitTesting(phase == .ready)
+                .zIndex(1)
 
             if phase != .ready {
                 splashView
                     .opacity(splashLayerOpacity)
                     .allowsHitTesting(false)
                     .zIndex(2)
+
+                // Single persistent GPU-scaled logo that smoothly shrinks 98 -> 68 while moving up
+                let activePos = morphStarted && loginLogoRect != .zero
+                    ? CGPoint(x: loginLogoRect.midX, y: loginLogoRect.midY)
+                    : splashLogoCenter
+                let activeScale = morphStarted ? (68.0 / 98.0) : splashLogoScale
+
+                if splashLogoCenter != .zero {
+                    appLogoView(size: 98, cornerRadius: 26)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                                .fill(
+                                    LinearGradient(
+                                        colors: [
+                                            Color.white.opacity(0.0),
+                                            Color.white.opacity(0.50),
+                                            Color.white.opacity(0.0)
+                                        ],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
+                                )
+                                .offset(x: sheenOffset)
+                                .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                                .allowsHitTesting(false)
+                        )
+                        .scaleEffect(activeScale)
+                        .opacity(splashLogoOpacity)
+                        .position(activePos)
+                        .allowsHitTesting(false)
+                        .zIndex(3)
+                }
             }
+        }
+        .coordinateSpace(name: "SPLASH_ROOT")
+        .onPreferenceChange(SplashCenterKey.self) { pt in
+            if pt != .zero { splashLogoCenter = pt }
+        }
+        .onPreferenceChange(LoginLogoFrameKey.self) { rect in
+            if rect != .zero { loginLogoRect = rect }
         }
         .overlay {
             if showCommunityAlert {
@@ -117,32 +176,14 @@ struct SplashLoginView: View {
                         .rotationEffect(.degrees(orbitRotationCCW))
                         .opacity(splashIdentityOpacity)
 
-                    if phase == .loading {
-                        appLogoView(size: 98, cornerRadius: 26)
-                            .matchedGeometryEffect(id: "NOVAX_AVATAR_LOGO", in: logoNamespace)
-                            .scaleEffect(splashLogoScale)
-                            .opacity(splashLogoOpacity)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 26, style: .continuous)
-                                    .fill(
-                                        LinearGradient(
-                                            colors: [
-                                                Color.white.opacity(0.0),
-                                                Color.white.opacity(0.50),
-                                                Color.white.opacity(0.0)
-                                            ],
-                                            startPoint: .topLeading,
-                                            endPoint: .bottomTrailing
-                                        )
-                                    )
-                                    .offset(x: sheenOffset)
-                                    .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-                                    .allowsHitTesting(false)
-                            )
-                    } else {
-                        Color.clear
-                            .frame(width: 98, height: 98)
-                    }
+                    Color.clear
+                        .frame(width: 98, height: 98)
+                        .background(
+                            GeometryReader { geo in
+                                let f = geo.frame(in: .named("SPLASH_ROOT"))
+                                Color.clear.preference(key: SplashCenterKey.self, value: CGPoint(x: f.midX, y: f.midY))
+                            }
+                        )
                 }
                 .onAppear {
                     withAnimation(.linear(duration: 6.5).repeatForever(autoreverses: false)) {
@@ -235,9 +276,14 @@ struct SplashLoginView: View {
     private var loginView: some View {
         ScrollView {
             VStack(spacing: 0) {
-                // Logo 92x92 cố định hiển thị trên đỉnh form đăng nhập, luôn có mặt (không bao giờ bị mất)
+                // Logo 68x68 cố định hiển thị trên đỉnh form đăng nhập
                 appLogoView(size: 68, cornerRadius: 20)
-                    .matchedGeometryEffect(id: "NOVAX_AVATAR_LOGO", in: logoNamespace)
+                    .opacity(phase == .ready ? 1 : 0)
+                    .background(
+                        GeometryReader { geo in
+                            Color.clear.preference(key: LoginLogoFrameKey.self, value: geo.frame(in: .named("SPLASH_ROOT")))
+                        }
+                    )
                     .padding(.top, 18)
                     .padding(.bottom, 10)
 
@@ -1003,15 +1049,16 @@ struct SplashLoginView: View {
 
             try? await Task.sleep(nanoseconds: 100_000_000)
 
-            // Khớp nhịp HTML: logo morph 0.74s, nền splash mờ dần phía trên login.
-            withAnimation(.timingCurve(0.22, 0.75, 0.30, 1.0, duration: 0.74)) {
+            // Khớp nhịp HTML: logo vừa đẩy lên vừa thu nhỏ mượt (98 -> 68) trong 0.72s, nền splash mờ dần.
+            withAnimation(.timingCurve(0.22, 0.75, 0.30, 1.0, duration: 0.72)) {
                 phase = .transitioning
+                morphStarted = true
             }
             withAnimation(.easeInOut(duration: 0.50).delay(0.10)) {
                 splashLayerOpacity = 0.0
             }
 
-            try? await Task.sleep(nanoseconds: 740_000_000)
+            try? await Task.sleep(nanoseconds: 720_000_000)
             phase = .ready
 
             // Mỗi khối dùng delay riêng để tạo hiệu ứng stagger giống bản HTML.
