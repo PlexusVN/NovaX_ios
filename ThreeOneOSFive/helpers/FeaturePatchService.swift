@@ -599,6 +599,15 @@ final class FeaturePatchService: ObservableObject {
     func preparationTargets(auth: AuthManager) async throws -> [String] {
         guard auth.authState == .verified else { throw FeaturePatchError.notAuthenticated }
         let revision = auth.authenticationRevision
+        if let catalog = try? await ProtectedDownloadService.shared.fetchForgeCatalog(auth: auth),
+           let bundleID = catalog["bundle_id"] as? String,
+           AppSecurityConfiguration.isValidProtectedBundleID(bundleID) {
+            try Task.checkCancellation()
+            guard auth.authState == .verified, auth.authenticationRevision == revision else {
+                throw FeaturePatchError.notAuthenticated
+            }
+            return [bundleID]
+        }
         if catalogAuthenticationRevision != revision || catalogError != nil {
             await syncFromServer(auth: auth)
         }

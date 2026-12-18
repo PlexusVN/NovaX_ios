@@ -36,6 +36,7 @@ enum AppSecurityConfiguration {
     static func protectedBundleID(forVariant variant: String) -> String? {
         switch variant {
         case "ffth": return "com.dts.freefireth"
+        case "ffvn": return "com.dts.freefirevn"
         case "ffmax": return "com.dts.freefiremax"
         case "capcut": return "com.lemon.lvoverseas"
         default:
