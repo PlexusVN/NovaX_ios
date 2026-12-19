@@ -208,7 +208,10 @@ final class NetworkAccessGate: ObservableObject {
         guard enforcesNetworkPolicy else { return }
         guard !checkLocalProxyConfiguration() else { throw NetworkAccessError.networkChanged }
         guard active, policy.permits(generation, now: clock()) else {
-            if state == .allowed, !policy.isAllowed(now: clock()) { invalidate(.checking) }
+            if state == .allowed, !policy.isAllowed(now: clock()) {
+                policy.invalidate(.checking, detail: nil)
+                publish()
+            }
             throw NetworkAccessError.networkChanged
         }
     }

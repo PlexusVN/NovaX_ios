@@ -796,8 +796,20 @@ final class ProtectedDownloadService: ObservableObject {
             try await ensureSession(auth: auth)
             try await ensureReleaseLease()
             let initialLicenseDigest = licenseDigest
-            let (contentData, nonce) = try await post("/api/v2/forge/generate",
-                body: ["module": module, "options": options], signed: true, purpose: nil)
+            let (contentData, nonce): (Data, String)
+            do {
+                (contentData, nonce) = try await post("/api/v2/forge/generate",
+                    body: ["module": module, "options": options], signed: true, purpose: nil)
+            } catch {
+                let isTransientCancel = (error as? URLError)?.code == .cancelled
+                    || (error as NSError).domain == NSURLErrorDomain && (error as NSError).code == NSURLErrorCancelled
+                    || { if case NetworkAccessError.networkChanged = error { return true }; return false }()
+                let gateBlocked = await MainActor.run { NetworkAccessGate.shared.state == .blocked }
+                guard isTransientCancel, !gateBlocked, !Task.isCancelled else { throw error }
+                _ = try await NetworkAccessGate.shared.requireAllowed()
+                (contentData, nonce) = try await post("/api/v2/forge/generate",
+                    body: ["module": module, "options": options], signed: true, purpose: nil)
+            }
             let contentTime = lastResponseTime
             guard contentData.count <= 210 * 1024 * 1024 else { throw ProtectedDownloadError.invalidResponse(at: "DL17") }
             try requireCurrentLicense(auth)

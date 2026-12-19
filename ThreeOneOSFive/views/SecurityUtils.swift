@@ -251,7 +251,15 @@ final class NetworkSecurityGuard {
         pathMonitorLock.lock(); defer { pathMonitorLock.unlock() }
         guard pathMonitor == nil else { return }
         let monitor = NWPathMonitor()
-        monitor.pathUpdateHandler = { _ in onChange() }
+        var lastSignature: String?
+        monitor.pathUpdateHandler = { path in
+            let ifaces = path.availableInterfaces.map { "\($0.type):\($0.name)" }.sorted().joined(separator: ",")
+            let sig = "\(path.status)|\(ifaces)"
+            if let prev = lastSignature, prev == sig { return }
+            let isFirst = (lastSignature == nil)
+            lastSignature = sig
+            if !isFirst { onChange() }
+        }
         pathMonitor = monitor
         monitor.start(queue: DispatchQueue(label: "novax.network-path-monitor", qos: .userInitiated))
     }
