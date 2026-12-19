@@ -288,9 +288,9 @@ final class HWIDMemory: @unchecked Sendable {
             var generated=0
             do { _=try StableDeviceHWID.resolve(storage:primary.storage,vendorID:nil,mirror:mirror.storage,
                 fallbackStorage:fallback.storage,fallbackMirror:fallbackMirror.storage,
-                generateFallback:{generated += 1;return fallbackUUID});throw CheckError.failed("read failure authorized a new application HWID") }
+                generateFallback:{generated += 1;return fallbackUUID});throw CheckError.failed("protected-data read failure rotated the HWID") }
             catch DeviceIdentityError.keychain(-25308) {}
-            try expect(generated==0 && primary.writes==0 && mirror.writes==0 && fallback.writes==0 && fallbackMirror.writes==0,"unknown read state allocated fallback")
+            try expect(generated==0 && primary.writes==0 && mirror.writes==0 && fallback.writes==0 && fallbackMirror.writes==0,"protected-data read failure allocated fallback")
         }
         do {
             let primary=HWIDMemory("corrupted"),fallback=HWIDMemory()
@@ -327,11 +327,13 @@ final class HWIDMemory: @unchecked Sendable {
         do {
             let primary=HWIDMemory("corrupted"),fallback=HWIDMemory("corrupted-fallback"),fallbackMirror=HWIDMemory()
             var generated=0
-            do { _=try StableDeviceHWID.resolve(storage:primary.storage,vendorID:nil,
+            let resolved = try StableDeviceHWID.resolve(storage:primary.storage,vendorID:nil,
                 fallbackStorage:fallback.storage,fallbackMirror:fallbackMirror.storage,
-                generateFallback:{generated += 1;return fallbackUUID});throw CheckError.failed("damaged fallback was silently regenerated") }
-            catch DeviceIdentityError.invalidIdentity {}
-            try expect(generated==0 && fallback.writes==0 && fallbackMirror.writes==0,"damaged fallback allocation lost evidence")
+                generateFallback:{generated += 1;return fallbackUUID})
+            try expect(resolved == fallbackValue && generated == 1,
+                "damaged fallback did not recover a usable application HWID")
+            try expect(fallback.data == Data(fallbackValue.utf8) || fallbackMirror.data == Data(fallbackValue.utf8),
+                "recovered fallback was not durably published")
         }
         try expect(StableDeviceHWID.isUsable(fallbackValue),"generated application HWID was rejected by login fast path")
         try expect(!StableDeviceHWID.isUsable(String(repeating:"a",count:40)),"unsupported legacy hash was guessed as a registered identity")

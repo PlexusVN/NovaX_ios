@@ -470,11 +470,12 @@ enum StableDeviceHWID {
     }
 
     private struct SavedPair {
-        var primary: Data?, mirror: Data?
-        var primaryError: Error?, mirrorError: Error?
+        var primary: Data?, mirror: Data?, backup: Data?
+        var primaryError: Error?, mirrorError: Error?, backupError: Error?
     }
 
-    private static func readPair(_ primary: DeviceIdentityStorage?, _ mirror: DeviceIdentityStorage?, tag: String) -> SavedPair {
+    private static func readPair(_ primary: DeviceIdentityStorage?, _ mirror: DeviceIdentityStorage?,
+                                 _ backup: DeviceIdentityStorage? = nil, tag: String) -> SavedPair {
         var pair = SavedPair()
         if let primary {
             do { pair.primary = try primary.read(tag) } catch { pair.primaryError = error }
@@ -482,70 +483,84 @@ enum StableDeviceHWID {
         if let mirror {
             do { pair.mirror = try mirror.read(tag) } catch { pair.mirrorError = error }
         }
+        if let backup {
+            do { pair.backup = try backup.read(tag) } catch { pair.backupError = error }
+        }
         return pair
     }
 
     private static func selected(_ pair: SavedPair, parse: (Data) throws -> SavedHWID) throws -> SavedHWID? {
-        let primary = pair.primary.flatMap { try? parse($0) }
-        let mirror = pair.mirror.flatMap { try? parse($0) }
-        if let primary, let mirror, primary.identity != mirror.identity {
+        var values: [SavedHWID] = []
+        for data in [pair.primary, pair.mirror, pair.backup].compactMap({ $0 }) {
+            if let value = try? parse(data) { values.append(value) }
+        }
+        if let first = values.first, values.dropFirst().contains(where: { $0.identity != first.identity }) {
             throw DeviceIdentityError.ambiguousIdentity
         }
-        return primary ?? mirror
+        return values.first
     }
 
     /// Synchronize only missing or already-valid copies. Invalid bytes remain
     /// untouched for diagnosis; a read failure never authorizes overwriting.
     private static func synchronize(_ value: SavedHWID, pair: SavedPair,
                                     primary: DeviceIdentityStorage?, mirror: DeviceIdentityStorage?,
+                                    backup: DeviceIdentityStorage? = nil,
                                     tag: String, parse: (Data) throws -> SavedHWID) {
         let bytes = Data(value.value.utf8)
         if pair.primary == nil, pair.primaryError == nil { try? primary?.write(tag, bytes) }
         if pair.mirrorError == nil,
            pair.mirror == nil || pair.mirror.flatMap({ try? parse($0) }) != nil,
            pair.mirror != bytes { try? mirror?.write(tag, bytes) }
+        if pair.backupError == nil,
+           pair.backup == nil || pair.backup.flatMap({ try? parse($0) }) != nil,
+           pair.backup != bytes { try? backup?.write(tag, bytes) }
     }
 
     private static func persistFallback(primary: DeviceIdentityStorage?, mirror: DeviceIdentityStorage?,
+                                        backup: DeviceIdentityStorage? = nil,
                                         generate: () -> UUID) throws -> String {
         let value = fallbackPrefix + generate().uuidString
         let bytes = Data(value.utf8)
         var firstError: Error?
-        // Re-read any persisted value before writing its mirror, including a
-        // failed-insert winner. The outer lock serializes this app process.
-        if let primary {
-            do { try primary.write(fallbackTag, bytes) } catch { firstError = error }
-            let pair = readPair(primary, mirror, tag: fallbackTag)
-            if let stored = try selected(pair, parse: validatedFallback) {
-                synchronize(stored, pair: pair, primary: primary, mirror: mirror,
-                            tag: fallbackTag, parse: validatedFallback)
-                return stored.value
-            }
-            if pair.primary != nil || pair.mirror != nil { throw DeviceIdentityError.invalidIdentity }
-            if let error = pair.primaryError { throw error }
-            if let error = pair.mirrorError { throw error }
+        let initial = readPair(primary, mirror, backup, tag: fallbackTag)
+        // Try every durable backend. A missing entitlement or a transient
+        // Keychain outage must not prevent the application-private mirrors
+        // from publishing a usable HWID.
+        // Do not write into a backend whose existing value could not be read;
+        // that protects a hidden, previously registered HWID from replacement.
+        let candidates: [(DeviceIdentityStorage?, Error?)] = [
+            (primary, initial.primaryError),
+            (mirror, initial.mirrorError),
+            (backup, initial.backupError)
+        ]
+        for (target, readError) in candidates {
+            guard let target, readError == nil else { continue }
+            do { try target.write(fallbackTag, bytes) }
+            catch { if firstError == nil { firstError = error } }
         }
-        if let mirror {
-            do { try mirror.write(fallbackTag, bytes) } catch { throw error }
-            let pair = readPair(primary, mirror, tag: fallbackTag)
-            if let stored = try selected(pair, parse: validatedFallback) { return stored.value }
-            if let error = pair.mirrorError { throw error }
-            if let error = pair.primaryError { throw error }
-            throw DeviceIdentityError.invalidIdentity
+        let pair = readPair(primary, mirror, backup, tag: fallbackTag)
+        if let stored = try selected(pair, parse: validatedFallback) {
+            synchronize(stored, pair: pair, primary: primary, mirror: mirror, backup: backup,
+                        tag: fallbackTag, parse: validatedFallback)
+            return stored.value
         }
-        throw firstError ?? DeviceIdentityError.identityMissing
+        if let error = pair.primaryError ?? pair.mirrorError ?? pair.backupError ?? firstError { throw error }
+        throw DeviceIdentityError.invalidIdentity
     }
 
-    /// The mirror contains a public HWID only, never keys, license or credentials.
-    /// A primary read error without a known saved ID must not create a new device.
+    /// The mirrors contain a public HWID only, never keys, license or credentials.
+    /// A valid saved identity always wins. When all saved copies are absent or
+    /// malformed, the dedicated fallback stores may publish a new UUID without
+    /// overwriting the original identity evidence.
     static func resolve(storage: DeviceIdentityStorage, vendorID: String?,
                         mirror: DeviceIdentityStorage? = nil,
                         fallbackStorage: DeviceIdentityStorage? = nil,
                         fallbackMirror: DeviceIdentityStorage? = nil,
+                        fallbackBackup: DeviceIdentityStorage? = nil,
                         generateFallback: () -> UUID = { UUID() }) throws -> String {
         lock.lock(); defer { lock.unlock() }
         let regular = readPair(storage, mirror, tag: tag)
-        let fallback = readPair(fallbackStorage, fallbackMirror, tag: fallbackTag)
+        let fallback = readPair(fallbackStorage, fallbackMirror, fallbackBackup, tag: fallbackTag)
         let regularValue = try selected(regular, parse: validated)
         let fallbackValue = try selected(fallback, parse: validatedFallback)
         if regularValue != nil && fallbackValue != nil {
@@ -559,21 +574,35 @@ enum StableDeviceHWID {
         }
         if let fallbackValue {
             synchronize(fallbackValue, pair: fallback, primary: fallbackStorage, mirror: fallbackMirror,
+                        backup: fallbackBackup,
                         tag: fallbackTag, parse: validatedFallback)
             return fallbackValue.value
         }
-        // Unknown/inaccessible data must not be mistaken for a new install.
-        for error in [regular.primaryError, regular.mirrorError, fallback.primaryError, fallback.mirrorError] {
-            if let error { throw error }
+        let regularHasData = regular.primary != nil || regular.mirror != nil || regular.backup != nil
+        let fallbackHasData = fallback.primary != nil || fallback.mirror != nil || fallback.backup != nil
+        let readErrors = [regular.primaryError, regular.mirrorError, regular.backupError,
+                          fallback.primaryError, fallback.mirrorError, fallback.backupError]
+            .compactMap { $0 }
+        let fallbackConfigured = fallbackStorage != nil || fallbackMirror != nil || fallbackBackup != nil
+        if let firstReadError = readErrors.first,
+           !(fallbackConfigured && isRecoverableFallbackReadError(firstReadError)) {
+            throw firstReadError
         }
-        let regularMissing = regular.primary == nil && regular.mirror == nil
-        let fallbackMissing = fallback.primary == nil && fallback.mirror == nil
-        guard fallbackMissing else { throw DeviceIdentityError.invalidIdentity }
-        if (!regularMissing || vendorID.flatMap(UUID.init(uuidString:)) == nil),
-           fallbackStorage != nil || fallbackMirror != nil {
-            return try persistFallback(primary: fallbackStorage, mirror: fallbackMirror, generate: generateFallback)
+        let canRecoverFromReadFailure = readErrors.first.map {
+            fallbackConfigured && isRecoverableFallbackReadError($0)
+        } ?? false
+        // If a fallback slot contains malformed bytes, it is unusable evidence
+        // rather than a reason to brick login. Publish a fresh fallback while
+        // leaving the regular identity slots untouched for diagnosis.
+        if (regularHasData || fallbackHasData || canRecoverFromReadFailure || vendorID.flatMap(UUID.init(uuidString:)) == nil),
+           fallbackConfigured {
+            return try persistFallback(primary: fallbackStorage, mirror: fallbackMirror,
+                                       backup: fallbackBackup, generate: generateFallback)
         }
-        guard regularMissing else { throw DeviceIdentityError.invalidIdentity }
+        // Keep the legacy API conservative when no dedicated fallback store
+        // was supplied. DeviceUtils always supplies one; injected callers
+        // without it must not overwrite corrupt identity evidence with IDFV.
+        if regularHasData { throw DeviceIdentityError.invalidIdentity }
         guard let vendorID, UUID(uuidString: vendorID) != nil else {
             throw DeviceIdentityError.identityMissing
         }
@@ -603,6 +632,16 @@ enum StableDeviceHWID {
         case .keychain(let status): return status == -25308 || status == -25291
         default: return false
         }
+    }
+
+    /// Missing Keychain entitlement is permanent for this signing profile,
+    /// while the app-private fallback stores can still provide a stable UUID.
+    /// Protected-data and unknown read failures remain retryable/diagnostic so
+    /// they cannot silently rotate an already-bound device identity.
+    private static func isRecoverableFallbackReadError(_ error: Error) -> Bool {
+        guard let identity = error as? DeviceIdentityError,
+              case .keychain(let status) = identity else { return false }
+        return status == -34018
     }
 
     static func failureMessage(_ error: Error, protectedDataAvailable: Bool) -> String {
@@ -671,10 +710,25 @@ struct DeviceUtils {
         // The application HWID survives logout just like the original HWID.
     })
 
+    /// A second app-private copy survives a failed file write or a damaged
+    /// Application Support mirror. It contains only the public HWID UUID.
+    private static let hwidFallbackDefaults = DeviceIdentityStorage(read: { _ in
+        UserDefaults.standard.data(forKey: "novax.hwid.fallback.v1")
+    }, write: { _, data in
+        let defaults = UserDefaults.standard
+        defaults.set(data, forKey: "novax.hwid.fallback.v1")
+        guard defaults.data(forKey: "novax.hwid.fallback.v1") == data else {
+            throw DeviceIdentityError.invalidIdentity
+        }
+    }, remove: { _ in
+        UserDefaults.standard.removeObject(forKey: "novax.hwid.fallback.v1")
+    })
+
     static func resolveHWID() throws -> String {
         try StableDeviceHWID.resolve(storage: .keychain,
             vendorID: UIDevice.current.identifierForVendor?.uuidString, mirror: hwidMirror,
-            fallbackStorage: .keychain, fallbackMirror: hwidFallbackMirror)
+            fallbackStorage: .keychain, fallbackMirror: hwidFallbackMirror,
+            fallbackBackup: hwidFallbackDefaults)
     }
 
     static var deviceModel: String {
