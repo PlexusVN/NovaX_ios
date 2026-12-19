@@ -850,7 +850,7 @@ final class FeaturePatchService: ObservableObject {
                             throw PatchRestoreError.recoveryRequired
                         }
                     } else {
-                        _ = try IntegrityCommitBarrier.withCommit { try DevicePatchService.apply(project: commitProject, preparedContainers: roots) }
+                        _ = try IntegrityCommitBarrier.withCommit { try DevicePatchService.apply(project: commitProject, preparedContainers: roots, allowOverlap: true) }
                     }
                 }
                 guard auth.authState == .verified, auth.authenticationRevision == authRevision else { throw FeaturePatchError.notAuthenticated }
@@ -1732,7 +1732,7 @@ final class FeaturePatchService: ObservableObject {
                 try NetworkAccessGate.shared.validateGeneration(generation)
                 guard auth.authState == .verified, auth.authenticationRevision == revision else { throw FeaturePatchError.notAuthenticated }
             }) {
-                try IntegrityCommitBarrier.withCommit { try DevicePatchService.apply(project: decoded.project, preparedContainers: roots) }
+                try IntegrityCommitBarrier.withCommit { try DevicePatchService.apply(project: decoded.project, preparedContainers: roots, allowOverlap: true) }
             }
         }
         guard auth.authState == .verified, auth.authenticationRevision == authRevision else { throw FeaturePatchError.notAuthenticated }

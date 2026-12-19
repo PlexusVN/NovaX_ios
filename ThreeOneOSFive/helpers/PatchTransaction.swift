@@ -557,6 +557,7 @@ enum PatchTransaction {
         project: PatchProject,
         backupRoot: URL,
         engine: PatchWriteEngine = .legacy3105,
+        allowOverlap: Bool = false,
         containerResolver: (String) throws -> URL,
         beforeWrite: ((Int) throws -> Void)? = nil,
         beforeProvenanceWrite: (() throws -> Void)? = nil,
@@ -580,7 +581,9 @@ enum PatchTransaction {
         if previousEngine == nil && legacyAirLift { throw PatchEngineStateError.airLiftNoBackup }
         let engineTargets = (project.rules.map { $0.bundleID + "\0" + $0.relativePath }
             + project.directories.map { $0.bundleID + "\0" + $0.relativePath }).sorted()
-        try engineStore.requireNoUnbackedOverlap(projectID: project.id, targetKeys: engineTargets)
+        if !allowOverlap {
+            try engineStore.requireNoUnbackedOverlap(projectID: project.id, targetKeys: engineTargets)
+        }
         let transactionID = UUID()
         var engineRecord = PatchEngineApplicationRecord(projectID: project.id, operationID: transactionID,
             engine: engine, baseline: .capturedPriorState, targetKeys: engineTargets, journalID: transactionID)
@@ -662,28 +665,30 @@ enum PatchTransaction {
             resolvedRules.append(ResolvedRule(rule: rule, containerRoot: root, target: target))
         }
 
-        let occupied = appliedTargetKeys(
-            backupRoot: backupRoot,
-            excludingProjectID: project.id,
-            fileManager: fileManager
-        )
-        for resolved in resolvedRules {
-            let occupancyKey = resolved.rule.bundleID + "\0" + resolved.rule.relativePath
-            if occupied.contains(occupancyKey) {
-                throw PatchPackageError.targetOccupied(
-                    resolved.rule.bundleID + "/" + resolved.rule.relativePath
-                )
+        if !allowOverlap {
+            let occupied = appliedTargetKeys(
+                backupRoot: backupRoot,
+                excludingProjectID: project.id,
+                fileManager: fileManager
+            )
+            for resolved in resolvedRules {
+                let occupancyKey = resolved.rule.bundleID + "\0" + resolved.rule.relativePath
+                if occupied.contains(occupancyKey) {
+                    throw PatchPackageError.targetOccupied(
+                        resolved.rule.bundleID + "/" + resolved.rule.relativePath
+                    )
+                }
             }
-        }
 
-        // After an uninstall, the game's patched bytes can survive while NovaX's
-        // originals do not. Never adopt known replacement bytes as a new clean
-        // baseline: OFF would otherwise restore the patch itself.
-        if !resolvedRules.isEmpty, try resolvedRules.allSatisfy({ resolved in
-            guard fileManager.fileExists(atPath: resolved.target.path) else { return false }
-            return try digestFile(resolved.target) == digest(resolved.rule.replacementData)
-        }) {
-            throw PatchEngineStateError.originalBackupUnavailable
+            // After an uninstall, the game's patched bytes can survive while NovaX's
+            // originals do not. Never adopt known replacement bytes as a new clean
+            // baseline: OFF would otherwise restore the patch itself.
+            if !resolvedRules.isEmpty, try resolvedRules.allSatisfy({ resolved in
+                guard fileManager.fileExists(atPath: resolved.target.path) else { return false }
+                return try digestFile(resolved.target) == digest(resolved.rule.replacementData)
+            }) {
+                throw PatchEngineStateError.originalBackupUnavailable
+            }
         }
 
         let transactionDirectory = backupRoot
@@ -1783,13 +1788,14 @@ enum DevicePatchService {
         }
     }
 
-    static func apply(project: PatchProject, preparedContainers: [String: URL]? = nil) throws -> PatchTransactionReceipt {
+    static func apply(project: PatchProject, preparedContainers: [String: URL]? = nil, allowOverlap: Bool = true) throws -> PatchTransactionReceipt {
         let bundleIDs = orderedBundleIdentifiers(in: project)
         return try withResolvedContainers(bundleIDs: bundleIDs, prepared: preparedContainers) { roots in
             try PatchTransaction.apply(
                 project: project,
                 backupRoot: try PatchProjectLibrary.backupRootURL(),
                 engine: ExploitSupportPolicy.currentAccessProvider == .legacy3105 ? .legacy3105 : .worseQuery,
+                allowOverlap: allowOverlap,
                 containerResolver: { bundleID in
                     guard let root = roots[bundleID] else {
                         throw PatchPackageError.targetAppUnavailable(bundleID)

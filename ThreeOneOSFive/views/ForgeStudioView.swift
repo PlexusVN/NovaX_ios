@@ -309,7 +309,7 @@ final class ForgeStudioStore: ObservableObject {
                             if let priorReceipt {
                                 try DevicePatchService.restore(receipt: priorReceipt, allowChangedTargets: true, preparedContainers: roots)
                             }
-                            return try DevicePatchService.apply(project: project, preparedContainers: roots)
+                            return try DevicePatchService.apply(project: project, preparedContainers: roots, allowOverlap: true)
                         }
                     }
                     self.savePersistedReceipt(receipt, for: module)
