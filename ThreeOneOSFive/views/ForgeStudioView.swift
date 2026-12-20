@@ -2368,10 +2368,12 @@ struct SkinForgeTabView: View {
                             if showAnimGuideImage {
                                 AsyncImage(url: URL(string: store.previewBaseURL + "anim/hoat-anh-moi.jpg")) { phase in
                                     if case .success(let image) = phase {
-                                        image.resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                        image.resizable().scaledToFit()
+                                            .frame(maxWidth: .infinity)
+                                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                                     }
                                 }
-                                .frame(maxHeight: 150)
+                                .frame(maxWidth: .infinity)
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -2448,18 +2450,30 @@ struct SkinForgeTabView: View {
                             .padding(.top, 2)
 
                             if showFistGuideImages {
-                                HStack(spacing: 6) {
-                                    ForEach(["anim/hoat-anh-moi.jpg", "anim/fist-step-run.jpg", "anim/fist-step-lie.jpg"], id: \.self) { imgRel in
-                                        AsyncImage(url: URL(string: store.previewBaseURL + imgRel)) { phase in
-                                            if case .success(let image) = phase {
-                                                image.resizable().scaledToFill()
-                                            }
+                                VStack(spacing: 6) {
+                                    AsyncImage(url: URL(string: store.previewBaseURL + "anim/hoat-anh-moi.jpg")) { phase in
+                                        if case .success(let image) = phase {
+                                            image.resizable().scaledToFit()
+                                                .frame(maxWidth: .infinity)
+                                                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                                         }
-                                        .frame(height: 68)
-                                        .frame(maxWidth: .infinity)
-                                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    }
+                                    .frame(maxWidth: .infinity)
+
+                                    HStack(spacing: 6) {
+                                        ForEach(["anim/fist-step-run.jpg", "anim/fist-step-lie.jpg"], id: \.self) { imgRel in
+                                            AsyncImage(url: URL(string: store.previewBaseURL + imgRel)) { phase in
+                                                if case .success(let image) = phase {
+                                                    image.resizable().scaledToFit()
+                                                        .frame(maxWidth: .infinity, maxHeight: 100)
+                                                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                                }
+                                            }
+                                            .frame(maxWidth: .infinity)
+                                        }
                                     }
                                 }
+                                .frame(maxWidth: .infinity)
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -2467,6 +2481,7 @@ struct SkinForgeTabView: View {
                         .background(Color(hex: 0xFFD166).opacity(0.08))
                         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color(hex: 0xFFD166).opacity(0.28), lineWidth: 1))
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
                         Divider().background(AppTheme.gamingBorder)
 
                         Toggle(isOn: $gunsEnabled.animation(.spring(response: 0.25, dampingFraction: 0.85))) {
