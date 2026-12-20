@@ -68,6 +68,10 @@ import Foundation
         Fixture.reset(root.appendingPathComponent("auth"))
         let authority = AuthManager()
         let revision = authority.authenticationRevision
+        Fixture.onPrepareProject = {
+            authority.authState = .idle
+            authority.authenticationRevision &+= 1
+        }
         let operation = try await PatchFilesystemGate.shared.acquire()
         do {
             try await coordinator.applyPatchProjectInOperation(project(), operationID: operation,
