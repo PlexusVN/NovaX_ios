@@ -330,71 +330,134 @@ final class ForgeStudioStore: ObservableObject {
         return try await DevicePatchService.prepareContainers(bundleIDs: bundleIDs)
     }
 
+    @MainActor
+    private final class ForgeTimeoutState {
+        var settled = false
+        var workerTask: Task<Void, Never>?
+    }
+
+    @MainActor
+    private final class ForgeStageTracker {
+        var stage: String
+        init(_ stage: String) { self.stage = stage }
+    }
+
+    private enum ForgeOperationError: LocalizedError {
+        case timedOut(String)
+        var errorDescription: String? {
+            switch self {
+            case .timedOut:
+                return "Thao tác quá thời gian phản hồi. Vui lòng thử lại."
+            }
+        }
+    }
+
+    private func withForgeTimeout<T: Sendable>(
+        seconds: TimeInterval,
+        tracker: ForgeStageTracker,
+        operation: @escaping @MainActor @Sendable () async throws -> T
+    ) async throws -> T {
+        try await withCheckedThrowingContinuation { continuation in
+            let state = ForgeTimeoutState()
+            let timerTask = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: UInt64(max(1, seconds) * 1_000_000_000))
+                guard !state.settled else { return }
+                state.settled = true
+                state.workerTask?.cancel()
+                continuation.resume(throwing: ForgeOperationError.timedOut(tracker.stage))
+            }
+            state.workerTask = Task { @MainActor in
+                do {
+                    let result = try await operation()
+                    guard !state.settled else { return }
+                    state.settled = true
+                    timerTask.cancel()
+                    continuation.resume(returning: result)
+                } catch {
+                    guard !state.settled else { return }
+                    state.settled = true
+                    timerTask.cancel()
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
     func apply(module: ForgeModule, auth: AuthManager) async {
         guard let pkg = phase(for: module).generatedPackage else { return }
         errors[module] = nil
         notices[module] = nil
         phases[module] = .applying(pkg)
         Haptics.light()
+        let tracker = ForgeStageTracker("gate")
         do {
-            try await withExclusivePatchOperation { operationID in
-                guard auth.authState == .verified else { throw FeaturePatchError.notAuthenticated }
-                let authRevision = auth.authenticationRevision
-                try await AppIntegrityRuntime.shared.requireAllowed(force: true)
-                let pkgData = pkg.data
-                let decoded = try await Task.detached(priority: .userInitiated) {
-                    try PatchPackageCodec.decode(pkgData, password: nil)
-                }.value
+            try await withForgeTimeout(seconds: 50, tracker: tracker) {
+                try await withExclusivePatchOperation { operationID in
+                    tracker.stage = "integrity_pre"
+                    guard auth.authState == .verified else { throw FeaturePatchError.notAuthenticated }
+                    let authRevision = auth.authenticationRevision
+                    try await AppIntegrityRuntime.shared.requireAllowed(force: true)
+                    tracker.stage = "decode"
+                    let pkgData = pkg.data
+                    let decoded = try await Task.detached(priority: .userInitiated) {
+                        try PatchPackageCodec.decode(pkgData, password: nil)
+                    }.value
 
-                let roots = try await self.resolveForgeContainers(bundleIDs: decoded.project.allBundleIdentifiers)
-                let networkGeneration = try await NetworkAccessGate.shared.requireAllowed()
-                try await AppIntegrityRuntime.shared.requireAllowed(force: true)
-                try NetworkAccessGate.shared.validateGeneration(networkGeneration)
-                guard auth.authState == .verified, auth.authenticationRevision == authRevision else {
-                    throw FeaturePatchError.notAuthenticated
-                }
-                let priorReceipt = self.persistedReceipts[module].flatMap {
-                    DevicePatchService.latestReceipt(projectID: $0.projectID)
-                }
-                let project = decoded.project
-                let matchingProjectReceipt = DevicePatchService.latestReceipt(projectID: project.id)
-                var priorReceipts: [PatchTransactionReceipt] = []
-                if let priorReceipt {
-                    priorReceipts.append(priorReceipt)
-                }
-                if let matchingProjectReceipt,
-                   !priorReceipts.contains(where: { $0.id == matchingProjectReceipt.id && $0.projectID == matchingProjectReceipt.projectID }) {
-                    priorReceipts.append(matchingProjectReceipt)
-                }
-                let receipt: PatchTransactionReceipt = try await DirectPatchExecutor.run(validation: {
+                    tracker.stage = "containers"
+                    let roots = try await self.resolveForgeContainers(bundleIDs: decoded.project.allBundleIdentifiers)
+                    tracker.stage = "network"
+                    let networkGeneration = try await NetworkAccessGate.shared.requireAllowed()
+                    tracker.stage = "integrity_post"
+                    try await AppIntegrityRuntime.shared.requireAllowed(force: true)
                     try NetworkAccessGate.shared.validateGeneration(networkGeneration)
                     guard auth.authState == .verified, auth.authenticationRevision == authRevision else {
                         throw FeaturePatchError.notAuthenticated
                     }
-                }) {
-                    try IntegrityCommitBarrier.withCommit {
-                        for existingReceipt in priorReceipts {
+                    let priorReceipt = self.persistedReceipts[module].flatMap {
+                        DevicePatchService.latestReceipt(projectID: $0.projectID)
+                    }
+                    let project = decoded.project
+                    let matchingProjectReceipt = DevicePatchService.latestReceipt(projectID: project.id)
+                    var priorReceipts: [PatchTransactionReceipt] = []
+                    if let priorReceipt {
+                        priorReceipts.append(priorReceipt)
+                    }
+                    if let matchingProjectReceipt,
+                       !priorReceipts.contains(where: { $0.id == matchingProjectReceipt.id && $0.projectID == matchingProjectReceipt.projectID }) {
+                        priorReceipts.append(matchingProjectReceipt)
+                    }
+                    tracker.stage = "commit"
+                    let receipt: PatchTransactionReceipt = try await DirectPatchExecutor.run(validation: {
+                        try NetworkAccessGate.shared.validateGeneration(networkGeneration)
+                        guard auth.authState == .verified, auth.authenticationRevision == authRevision else {
+                            throw FeaturePatchError.notAuthenticated
+                        }
+                    }) {
+                        try IntegrityCommitBarrier.withCommit {
+                            for existingReceipt in priorReceipts {
+                                do {
+                                    try DevicePatchService.restore(receipt: existingReceipt, allowChangedTargets: true, preparedContainers: roots)
+                                } catch PatchPackageError.restoreFailed,
+                                        PatchPackageError.restoreTargetsChanged,
+                                        is PatchRestoreError,
+                                        is PatchEngineStateError {
+                                    Self.clearStaleForgeArtifacts(projectID: existingReceipt.projectID, clearLegacyMarkers: false)
+                                }
+                            }
                             do {
-                                try DevicePatchService.restore(receipt: existingReceipt, allowChangedTargets: true, preparedContainers: roots)
-                            } catch PatchPackageError.restoreFailed,
-                                    PatchPackageError.restoreTargetsChanged,
-                                    is PatchRestoreError,
-                                    is PatchEngineStateError {
-                                Self.clearStaleForgeArtifacts(projectID: existingReceipt.projectID, clearLegacyMarkers: false)
+                                return try DevicePatchService.apply(project: project, preparedContainers: roots, allowOverlap: true)
+                            } catch PatchPackageError.projectAlreadyApplied,
+                                    PatchEngineStateError.recoveryRequired,
+                                    PatchEngineStateError.restoreProviderUnavailable {
+                                Self.clearStaleForgeArtifacts(projectID: project.id, clearLegacyMarkers: true)
+                                return try DevicePatchService.apply(project: project, preparedContainers: roots, allowOverlap: true)
                             }
                         }
-                        do {
-                            return try DevicePatchService.apply(project: project, preparedContainers: roots, allowOverlap: true)
-                        } catch PatchPackageError.projectAlreadyApplied,
-                                PatchEngineStateError.recoveryRequired,
-                                PatchEngineStateError.restoreProviderUnavailable {
-                            Self.clearStaleForgeArtifacts(projectID: project.id, clearLegacyMarkers: true)
-                            return try DevicePatchService.apply(project: project, preparedContainers: roots, allowOverlap: true)
-                        }
                     }
+                    tracker.stage = "save_receipt"
+                    self.savePersistedReceipt(receipt, for: module)
+                    self.phases[module] = .applied(pkg, receipt)
                 }
-                self.savePersistedReceipt(receipt, for: module)
-                self.phases[module] = .applied(pkg, receipt)
             }
             notices[module] = "Đã kích hoạt cấu hình thành công."
             Haptics.success()
@@ -404,7 +467,7 @@ final class ForgeStudioStore: ObservableObject {
                 savePersistedReceipt(nil, for: module)
             }
             phases[module] = .ready(pkg)
-            reportForgeFailure(action: "Forge \(module.rawValue) apply", error: error, key: auth.licenseKey)
+            reportForgeFailure(action: "Forge \(module.rawValue) apply [\(tracker.stage)]", error: error, key: auth.licenseKey)
             errors[module] = sanitizeMessage(error)
             Haptics.error()
         }
@@ -441,14 +504,20 @@ final class ForgeStudioStore: ObservableObject {
         notices[module] = nil
         phases[module] = .restoring(pkg, receipt)
         Haptics.light()
+        let tracker = ForgeStageTracker("gate")
         do {
-            try await withExclusivePatchOperation { _ in
-                try await AppIntegrityRuntime.shared.requireAllowed(force: true)
-                let bundleIDs = try PatchTransaction.requiredBundleIdentifiers(for: receipt)
-                let roots = try await self.resolveForgeContainers(bundleIDs: bundleIDs)
-                try await DirectPatchExecutor.run(requiresNetwork: false, validation: {}) {
-                    try IntegrityCommitBarrier.withCommit {
-                        try DevicePatchService.restore(receipt: receipt, allowChangedTargets: true, preparedContainers: roots)
+            try await withForgeTimeout(seconds: 50, tracker: tracker) {
+                try await withExclusivePatchOperation { _ in
+                    tracker.stage = "integrity"
+                    try await AppIntegrityRuntime.shared.requireAllowed(force: true)
+                    tracker.stage = "containers"
+                    let bundleIDs = try PatchTransaction.requiredBundleIdentifiers(for: receipt)
+                    let roots = try await self.resolveForgeContainers(bundleIDs: bundleIDs)
+                    tracker.stage = "restore_commit"
+                    try await DirectPatchExecutor.run(requiresNetwork: false, validation: {}) {
+                        try IntegrityCommitBarrier.withCommit {
+                            try DevicePatchService.restore(receipt: receipt, allowChangedTargets: true, preparedContainers: roots)
+                        }
                     }
                 }
             }
@@ -458,7 +527,7 @@ final class ForgeStudioStore: ObservableObject {
             Haptics.success()
         } catch {
             phases[module] = .applied(pkg, receipt)
-            reportForgeFailure(action: "Forge \(module.rawValue) restore", error: error, key: auth.licenseKey)
+            reportForgeFailure(action: "Forge \(module.rawValue) restore [\(tracker.stage)]", error: error, key: auth.licenseKey)
             errors[module] = sanitizeMessage(error)
             Haptics.error()
         }

@@ -96,7 +96,7 @@ enum PatchWriteEngine: String, Codable { case legacy3105, worseQuery, hotdog, le
 enum PatchEnginePhase: String, Codable { case writing, applied, recoveryRequired, restored }
 enum PatchBaseline: String, Codable { case capturedPriorState, legacyUnknown }
 enum PatchEngineStateError: LocalizedError {
-    case recoveryRequired, invalidRecord, operationNotHeld, restoreProviderUnavailable, originalBackupUnavailable
+    case recoveryRequired, invalidRecord, operationNotHeld, restoreProviderUnavailable, originalBackupUnavailable, operationBusy
     var errorDescription: String? {
         switch self {
         case .originalBackupUnavailable: return "File hiện tại đã trùng dữ liệu chức năng nhưng không còn bản sao lưu trước đó. Hãy nhập bản sao lưu đã xuất hoặc khôi phục dữ liệu gốc đúng phiên bản game trước khi bật lại."
@@ -104,6 +104,7 @@ enum PatchEngineStateError: LocalizedError {
         case .invalidRecord: return "Thông tin giao dịch không còn hợp lệ. Bản sao lưu và lịch sử được giữ nguyên để kiểm tra."
         case .operationNotHeld: return "Thao tác ghi chưa giữ phiên giao dịch độc quyền."
         case .restoreProviderUnavailable: return "Giao dịch cũ chưa có bằng chứng bản sao lưu trực tiếp đủ để khôi phục an toàn. NovaX giữ nguyên dữ liệu và yêu cầu khôi phục bản gốc chính thức trước khi ghi tiếp."
+        case .operationBusy: return "Hệ thống đang xử lý một cấu hình khác quá lâu. Vui lòng thử lại sau giây lát."
         }
     }
 }
@@ -395,17 +396,27 @@ actor PatchFilesystemGate {
     static let shared = PatchFilesystemGate()
     private var owner: UUID?
     private var waiters: [(UUID, CheckedContinuation<UUID, Error>)] = []
-    func acquire() async throws -> UUID {
+    func acquire(timeoutSeconds: TimeInterval = 25) async throws -> UUID {
         try Task.checkCancellation()
         let id = UUID()
+        if owner == nil { owner = id; return id }
+        let timeoutTask = Task {
+            let ns = UInt64(max(1, timeoutSeconds) * 1_000_000_000)
+            try? await Task.sleep(nanoseconds: ns)
+            await self.failWaiter(id, error: PatchEngineStateError.operationBusy)
+        }
+        defer { timeoutTask.cancel() }
         return try await withTaskCancellationHandler(operation: {
             if owner == nil { owner = id; return id }
             return try await withCheckedThrowingContinuation { waiters.append((id, $0)) }
         }, onCancel: { Task { await self.cancel(id) } })
     }
-    private func cancel(_ id: UUID) {
+    private func failWaiter(_ id: UUID, error: Error) {
         guard let index = waiters.firstIndex(where: { $0.0 == id }) else { return }
-        let waiter = waiters.remove(at: index); waiter.1.resume(throwing: CancellationError())
+        let waiter = waiters.remove(at: index); waiter.1.resume(throwing: error)
+    }
+    private func cancel(_ id: UUID) {
+        failWaiter(id, error: CancellationError())
     }
     func validate(_ id: UUID) throws {
         try Task.checkCancellation()

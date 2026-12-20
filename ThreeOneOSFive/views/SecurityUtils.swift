@@ -320,9 +320,23 @@ final class NetworkSecurityGuard {
         request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
         request.setValue("close", forHTTPHeaderField: "Connection")
         do {
-            let (_, response) = try await withTaskCancellationHandler(operation: {
-                try await session.data(for: request)
-            }, onCancel: { session.invalidateAndCancel() })
+            let (_, response): (Data, URLResponse) = try await withThrowingTaskGroup(of: (Data, URLResponse).self) { group in
+                group.addTask {
+                    try await withTaskCancellationHandler(operation: {
+                        try await session.data(for: request)
+                    }, onCancel: { session.invalidateAndCancel() })
+                }
+                group.addTask {
+                    try await Task.sleep(nanoseconds: 12_000_000_000)
+                    session.invalidateAndCancel()
+                    throw NetworkSecurityError.connectionUnverified
+                }
+                guard let first = try await group.next() else {
+                    throw NetworkSecurityError.connectionUnverified
+                }
+                group.cancelAll()
+                return first
+            }
             if Self.hasExplicitSystemProxy() {
                 return .blocked(NetworkSecurityError.proxyConfigured.localizedDescription)
             }

@@ -283,7 +283,7 @@ class AppState: ObservableObject {
         guard !isCheckingDirectAccess else { return }
         isCheckingDirectAccess = true
         DispatchQueue.global(qos: .utility).async {
-            let bundleIDs = ["com.dts.freefireth", "com.dts.freefiremax"]
+            let bundleIDs = ["com.garena.ffvn", "com.dts.freefireth", "com.dts.freefiremax"]
             for bundleID in bundleIDs {
                 if let path = ContainerStore.resolveAppContainerPath(bundleID: bundleID, allowMetadataScan: false) {
                     let docPath = (path as NSString).appendingPathComponent("Documents")

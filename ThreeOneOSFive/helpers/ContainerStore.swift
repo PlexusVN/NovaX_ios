@@ -569,27 +569,9 @@ enum ContainerStore {
             return nil
         }
 
-        // 1. Quét nhanh các container thông qua pathleak (fsgetpath)
-        let maxInode = (try? WorseQueryHelper.currentFilesystemMaxInode()) ?? 2_000_000
-        let leakDirs = (pathleak(appDataRoot, maxInode) as? [String]) ?? []
-
-        let candidateDirs: [String]
-        if !leakDirs.isEmpty {
-            candidateDirs = leakDirs
-            log("patch: pathleak enumerated \(candidateDirs.count) candidate containers")
-        } else {
-            let dirs = enumerateDirectoriesWithTraversalGrant(path: appDataRoot)
-            candidateDirs = dirs.isEmpty ? enumerateDirectories(path: appDataRoot, maxInode: Int64(maxInode)) : dirs
-        }
-
-        guard !candidateDirs.isEmpty else {
-            log("patch: metadata scan unavailable — no containers enumerated")
-            return nil
-        }
-
-        for dir in candidateDirs {
+        func matchContainer(_ dir: String) -> String? {
             let cleanDir = ContainerDiscoveryMerger.canonicalPath(dir)
-            guard UUID(uuidString: (cleanDir as NSString).lastPathComponent) != nil else { continue }
+            guard UUID(uuidString: (cleanDir as NSString).lastPathComponent) != nil else { return nil }
             let handle = grantContainerAccess(cleanDir)
             defer { if handle >= 0 { sandbox_extension_release_handle(handle) } }
 
@@ -597,11 +579,8 @@ enum ContainerStore {
             if WorseQueryHelper.isAvailable {
                 var buf = [CChar](repeating: 0, count: 512)
                 let len = getxattr(cleanDir, "com.apple.containermanager.identifier", &buf, 511, 0, 0)
-                if len > 0 {
-                    let id = String(cString: buf)
-                    if id == bundleID {
-                        matched = true
-                    }
+                if len > 0, String(cString: buf) == bundleID {
+                    matched = true
                 }
             }
 
@@ -615,7 +594,85 @@ enum ContainerStore {
                     return canonical
                 }
             }
+            return nil
+        }
 
+        // 1. Thử liệt kê trực tiếp trước (mất < 1ms khi đã có quyền sandbox / TrollStore)
+        if let directNames = try? FileManager.default.contentsOfDirectory(atPath: appDataRoot), !directNames.isEmpty {
+            for name in directNames {
+                if Task.isCancelled { return nil }
+                if let resolved = matchContainer((appDataRoot as NSString).appendingPathComponent(name)) {
+                    return resolved
+                }
+            }
+        }
+
+        // 2. Quét inode theo từng chunk giới hạn thời gian với pathleak_range (ưu tiên vùng cao nơi app mới cài nằm trên APFS)
+        let maxInode = (try? WorseQueryHelper.currentFilesystemMaxInode()) ?? 2_000_000
+        if maxInode <= 2_000_000, let fastLeak = pathleak(appDataRoot, maxInode) as? [String], !fastLeak.isEmpty {
+            for dir in fastLeak {
+                if Task.isCancelled { return nil }
+                if let resolved = matchContainer(dir) {
+                    return resolved
+                }
+            }
+            return nil
+        }
+        let chunkSize: UInt64 = 500_000
+        let deadline = CFAbsoluteTimeGetCurrent() + 12.0
+        var ranges: [(UInt64, UInt64)] = []
+        let highStart = maxInode > 4_000_000 ? (maxInode - 4_000_000 + 1) : 1
+        var cursor = highStart
+        while cursor <= maxInode {
+            let end = min(maxInode, cursor + chunkSize - 1)
+            ranges.append((cursor, end))
+            cursor = end &+ 1
+        }
+        if highStart > 1 {
+            let lowEnd = min(highStart - 1, 2_000_000)
+            var lowCursor: UInt64 = 1
+            while lowCursor <= lowEnd {
+                let end = min(lowEnd, lowCursor + chunkSize - 1)
+                ranges.append((lowCursor, end))
+                lowCursor = end &+ 1
+            }
+        }
+
+        var pathleakSucceeded = false
+        for (start, end) in ranges {
+            if Task.isCancelled || CFAbsoluteTimeGetCurrent() >= deadline {
+                log("patch: metadata inode scan stopped at time/cancellation budget for \(bundleID)")
+                break
+            }
+            var errorCode: Int32 = 0
+            if let chunkDirs = pathleak_range(appDataRoot, start, end, &errorCode) as? [String], errorCode == 0 {
+                pathleakSucceeded = true
+                for dir in chunkDirs {
+                    if Task.isCancelled { return nil }
+                    if let resolved = matchContainer(dir) {
+                        log("patch: chunked pathleak (\(start)...\(end)) resolved \(bundleID)")
+                        return resolved
+                    }
+                }
+            }
+        }
+        if pathleakSucceeded {
+            return nil
+        }
+
+        let fallbackDirs = enumerateDirectoriesWithTraversalGrant(path: appDataRoot)
+        let candidateDirs = fallbackDirs.isEmpty
+            ? enumerateDirectories(path: appDataRoot, maxInode: Int64(min(maxInode, 2_000_000)))
+            : fallbackDirs
+        guard !candidateDirs.isEmpty else {
+            log("patch: metadata scan unavailable — no containers enumerated")
+            return nil
+        }
+        for dir in candidateDirs {
+            if Task.isCancelled || CFAbsoluteTimeGetCurrent() >= deadline { break }
+            if let resolved = matchContainer(dir) {
+                return resolved
+            }
         }
         return nil
     }

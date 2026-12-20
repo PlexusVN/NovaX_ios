@@ -270,8 +270,8 @@ enum IntegrityCommitBarrier {
         guard value else { return }
         polling=Task { [weak self] in
             while !Task.isCancelled {
-                _ = await self?.verifyNow(force:true)
-                do { try await Task.sleep(nanoseconds:1_000_000_000) } catch { return }
+                _ = await self?.verifyNow(force:false)
+                do { try await Task.sleep(nanoseconds:1_500_000_000) } catch { return }
             }
         }
     }
@@ -293,7 +293,7 @@ enum IntegrityCommitBarrier {
         }
         guard !blocked else { return false }
         if !force, allowed, acceptedResult != nil, ProcessInfo.processInfo.systemUptime-lastCheck < 2 { return true }
-        if pending == nil { let inspect=self.inspect; pending=(UUID(),epoch,Task.detached(priority:.utility) { inspect() }) }
+        if pending == nil { let inspect=self.inspect; let p:Task<SecurityCheckResult,Never> = force ? Task.detached(priority:.userInitiated) { inspect() } : Task.detached(priority:.utility) { inspect() }; pending=(UUID(),epoch,p) }
         guard let current=pending else { return false }
         let result=await current.task.value
         guard !blocked else { return false }
