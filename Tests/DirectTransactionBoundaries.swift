@@ -2,8 +2,11 @@
 // digests, journals, atomic I/O and rollback compile without substitution.
 import Foundation
 
+enum AppInfo {
+    static let osBuild = "fixture"
+}
 enum ExploitSupportPolicy {
-    enum Provider { case legacy3105, worseQuery, hotdog }
+    enum Provider { case legacy3105, worseQuery, hotdog, unsupported }
     static let currentAccessProvider = Provider.legacy3105
     static let currentEffectiveAccessProvider = Provider.legacy3105
     static let currentRequiresDirectPreparation = false
@@ -17,7 +20,7 @@ enum ContainerStore {
         fatalError("device grants are not used by filesystem fixtures")
     }
 }
-enum WorseQueryError: Error { case appGroupUnavailable }
+enum WorseQueryError: Error { case appGroupUnavailable, unsupportedOS(String) }
 enum WorseQueryHelper {
     static let isAvailable = false
     static func acquireAccess(for path: String) throws -> Int64 {
