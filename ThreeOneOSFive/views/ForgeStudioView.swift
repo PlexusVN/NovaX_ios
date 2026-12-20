@@ -95,6 +95,18 @@ struct ForgeSkinField: Identifiable {
     var id: String { key }
 }
 
+struct ForgeNamedSkinAsset: Identifiable, Hashable {
+    let id: Int
+    let name: String
+    let img: String
+}
+
+struct ForgeGunPreviewItem: Identifiable, Hashable {
+    let id: String
+    let name: String
+    let img: String
+}
+
 @MainActor
 final class ForgeStudioStore: ObservableObject {
     @Published var phases: [ForgeModule: ForgeModulePhase] = [
@@ -103,6 +115,35 @@ final class ForgeStudioStore: ObservableObject {
     @Published var errors: [ForgeModule: String] = [:]
     @Published var notices: [ForgeModule: String] = [:]
     @Published var skinFields: [ForgeSkinField] = []
+    @Published var skinAnimations: [ForgeNamedSkinAsset] = [
+        ForgeNamedSkinAsset(id: 1, name: "Mộng Cảnh", img: "anim/mong-canh.webp"),
+        ForgeNamedSkinAsset(id: 2, name: "Thần Ma", img: "anim/than-ma.jpg"),
+        ForgeNamedSkinAsset(id: 3, name: "Hỏa Băng", img: "anim/hoa-bang.webp"),
+        ForgeNamedSkinAsset(id: 4, name: "Hừng Đông", img: "anim/hung-dong.jpg")
+    ]
+    @Published var skinFists: [ForgeNamedSkinAsset] = [
+        ForgeNamedSkinAsset(id: 1, name: "Chidori", img: "anim/chidori.jpg"),
+        ForgeNamedSkinAsset(id: 2, name: "Long Trảo Quyền", img: "anim/long-trao-quyen.jpg"),
+        ForgeNamedSkinAsset(id: 3, name: "Kính Đình Quyền", img: "anim/kinh-dinh-quyen.jpg"),
+        ForgeNamedSkinAsset(id: 4, name: "Nhất Quyền", img: "anim/nhat-quyen.jpg"),
+        ForgeNamedSkinAsset(id: 5, name: "Hỏa Quyền", img: "anim/hoa-quyen.png"),
+        ForgeNamedSkinAsset(id: 6, name: "Hắc Ảnh", img: "anim/hac-anh.png"),
+        ForgeNamedSkinAsset(id: 7, name: "Thần Sứ Tối Thượng", img: "anim/than-su-toi-thuong.png")
+    ]
+    @Published var skinGuns: [ForgeGunPreviewItem] = [
+        ForgeGunPreviewItem(id: "hac-anh", name: "Hắc Ảnh Thời Không LV7", img: "anim/guns/hac-anh.jpg"),
+        ForgeGunPreviewItem(id: "cuong-phong", name: "Cuồng Phong LV7", img: "anim/guns/cuong-phong.jpg"),
+        ForgeGunPreviewItem(id: "manh-ho", name: "Mãnh Hổ Oai Hùng LV7", img: "anim/guns/manh-ho.jpg"),
+        ForgeGunPreviewItem(id: "hoa-nguc", name: "Hỏa Ngục LV7", img: "anim/guns/hoa-nguc.jpg"),
+        ForgeGunPreviewItem(id: "rong-xanh", name: "Rồng Xanh LV7", img: "anim/guns/rong-xanh.jpg"),
+        ForgeGunPreviewItem(id: "sat-than", name: "Sát Thần Săn Mộng", img: "anim/guns/sat-than.jpg"),
+        ForgeGunPreviewItem(id: "hoa-phuong", name: "Hỏa Phượng Thần Tiễn", img: "anim/guns/hoa-phuong.jpg"),
+        ForgeGunPreviewItem(id: "mag7", name: "MAG-7 Chiến Long", img: "anim/guns/mag7.jpg"),
+        ForgeGunPreviewItem(id: "m1014", name: "M1014 Huyết Hỏa", img: "anim/guns/m1014.jpg"),
+        ForgeGunPreviewItem(id: "mp40", name: "MP40 Tia Chớp Tử Thần", img: "anim/guns/mp40.jpg"),
+        ForgeGunPreviewItem(id: "m1887", name: "M1887 Vũ Trụ Hủy Diệt", img: "anim/guns/m1887.jpg"),
+        ForgeGunPreviewItem(id: "weapon017", name: "Skin súng 017", img: "anim/guns/weapon017.jpg")
+    ]
     @Published var previewBaseURL: String = AppSecurityConfiguration.apiOrigin + "/forge-preview/"
     @Published var isLoadingCatalog = false
     private var persistedReceipts: [ForgeModule: PatchTransactionReceipt] = [:]
@@ -160,12 +201,41 @@ final class ForgeStudioStore: ObservableObject {
             if let url = catalog["preview_url"] as? String, !url.isEmpty {
                 previewBaseURL = url
             }
-            if let skin = catalog["skin"] as? [String: Any],
-               let rawFields = skin["fields"] as? [[String: Any]] {
-                let parsed = parseSkinFields(rawFields)
-                if !parsed.isEmpty {
-                    skinFields = parsed
-                    return
+            if let skin = catalog["skin"] as? [String: Any] {
+                if let rawFists = skin["fists"] as? [[String: Any]] {
+                    let parsedFists = rawFists.compactMap { item -> ForgeNamedSkinAsset? in
+                        guard let id = item["id"] as? Int, id > 0,
+                              let name = item["label"] as? String else { return nil }
+                        let img = (item["img"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "anim/chidori.jpg"
+                        return ForgeNamedSkinAsset(id: id, name: name, img: img)
+                    }
+                    if !parsedFists.isEmpty { skinFists = parsedFists }
+                }
+                if let rawAnims = skin["animations"] as? [[String: Any]] {
+                    let parsedAnims = rawAnims.compactMap { item -> ForgeNamedSkinAsset? in
+                        guard let id = item["id"] as? Int, id > 0,
+                              let name = item["label"] as? String else { return nil }
+                        let img = (item["img"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "anim/mong-canh.webp"
+                        return ForgeNamedSkinAsset(id: id, name: name, img: img)
+                    }
+                    if !parsedAnims.isEmpty { skinAnimations = parsedAnims }
+                }
+                if let gunsObj = skin["guns"] as? [String: Any],
+                   let rawGuns = gunsObj["items"] as? [[String: Any]] {
+                    let parsedGuns = rawGuns.compactMap { item -> ForgeGunPreviewItem? in
+                        guard let id = item["id"] as? String,
+                              let name = item["name"] as? String,
+                              let img = item["img"] as? String else { return nil }
+                        return ForgeGunPreviewItem(id: id, name: name, img: img)
+                    }
+                    if !parsedGuns.isEmpty { skinGuns = parsedGuns }
+                }
+                if let rawFields = skin["fields"] as? [[String: Any]] {
+                    let parsed = parseSkinFields(rawFields)
+                    if !parsed.isEmpty {
+                        skinFields = parsed
+                        return
+                    }
                 }
             }
         } catch {
@@ -456,7 +526,7 @@ private struct Forge3DPreviewWebView: UIViewRepresentable {
         view.scrollView.isScrollEnabled = false
         context.coordinator.lastPayload = payloadJSON
         let separator = baseURL.contains("?") ? "&" : "?"
-        if let url = URL(string: "\(baseURL)\(separator)view=\(viewKind)&v=4") {
+        if let url = URL(string: "\(baseURL)\(separator)view=\(viewKind)&v=5") {
             view.load(URLRequest(url: url))
         }
         return view
@@ -1908,23 +1978,33 @@ struct SkinForgeTabView: View {
     @State private var windowStyle = 1
     @State private var fistEnabled = false
     @State private var fistStyle = 1
+    @State private var gunsEnabled = false
 
-    private let animNames = ["Mặc định", "Mộng Cảnh", "Thần Ma", "Hỏa Băng", "Hừng Đông"]
-    private let animPresets: [(id: Int, name: String, img: String)] = [
-        (1, "Mộng Cảnh", "anim/mong-canh.webp"),
-        (2, "Thần Ma", "anim/than-ma.jpg"),
-        (3, "Hỏa Băng", "anim/hoa-bang.webp"),
-        (4, "Hừng Đông", "anim/hung-dong.jpg")
-    ]
-    private let fistPresets: [(id: Int, name: String, img: String)] = [
-        (1, "Chidori", "anim/chidori.jpg"),
-        (2, "Long Trảo Quyền", "anim/long-trao-quyen.jpg"),
-        (3, "Kính Đình Quyền", "anim/kinh-dinh-quyen.jpg"),
-        (4, "Nhất Quyền", "anim/nhat-quyen.jpg")
-    ]
+    private var animNames: [String] {
+        ["Mặc định"] + store.skinAnimations.map(\.name)
+    }
+
+    private var activeSelection: [String: String] {
+        guard let suit = selection["suit"] else { return selection }
+        var out: [String: String] = ["suit": suit]
+        if let action = selection["action"] { out["action"] = action }
+        return out
+    }
+
+    private var equippedSlotFields: [ForgeSkinField] {
+        if activeSelection["suit"] != nil {
+            let keys = ["suit", "action"]
+            return keys.compactMap { k in store.skinFields.first(where: { $0.key == k }) }
+        }
+        return store.skinFields.filter { $0.key != "suit" }
+    }
+
+    private var slotCapacity: Int {
+        activeSelection["suit"] != nil ? 2 : max(1, equippedSlotFields.count)
+    }
 
     private var previewPayloadJSON: String {
-        let obj: [String: Any] = ["mode": "skin", "selection": selection]
+        let obj: [String: Any] = ["mode": "skin", "selection": activeSelection]
         if let data = try? JSONSerialization.data(withJSONObject: obj),
            let str = String(data: data, encoding: .utf8) {
             return str
@@ -1944,8 +2024,21 @@ struct SkinForgeTabView: View {
     }
 
     private func selectedOption(for field: ForgeSkinField) -> ForgeSkinOption? {
-        guard let pickedID = selection[field.key] else { return nil }
+        guard let pickedID = activeSelection[field.key] else { return nil }
         return field.items.first(where: { $0.id == pickedID })
+    }
+
+    private func pickItem(_ item: ForgeSkinOption, in fieldKey: String) {
+        Haptics.selection()
+        let leavingSuit = selection["suit"] != nil && fieldKey != "suit" && fieldKey != "action"
+        if leavingSuit {
+            selection.removeValue(forKey: "suit")
+        }
+        if item.isDefault || (!leavingSuit && selection[fieldKey] == item.id) {
+            selection.removeValue(forKey: fieldKey)
+        } else {
+            selection[fieldKey] = item.id
+        }
     }
 
     var body: some View {
@@ -1970,10 +2063,10 @@ struct SkinForgeTabView: View {
                                     .tracking(1.3)
                                     .foregroundColor(AppTheme.gamingTextSecondary)
                                 Spacer()
-                                Text("\(selection.count)/\(store.skinFields.count) ô")
+                                Text("\(activeSelection.count)/\(slotCapacity) ô")
                                     .font(.system(size: 11.5, weight: .bold, design: .rounded))
                                     .foregroundColor(AppTheme.gamingBlueBright)
-                                if !selection.isEmpty {
+                                if !activeSelection.isEmpty {
                                     Button {
                                         Haptics.light()
                                         selection.removeAll()
@@ -1991,7 +2084,7 @@ struct SkinForgeTabView: View {
                             }
 
                             LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                                ForEach(store.skinFields) { field in
+                                ForEach(equippedSlotFields) { field in
                                     let picked = selectedOption(for: field)
                                     let active = field.key == selectedFieldKey
                                     Button {
@@ -2033,7 +2126,7 @@ struct SkinForgeTabView: View {
                                 HStack(spacing: 7) {
                                     ForEach(store.skinFields) { field in
                                         let active = field.key == selectedFieldKey
-                                        let hasItem = selection[field.key] != nil
+                                        let hasItem = activeSelection[field.key] != nil
                                         let count = field.items.filter { !$0.isDefault }.count
                                         Button {
                                             Haptics.selection()
@@ -2098,14 +2191,9 @@ struct SkinForgeTabView: View {
                                 ScrollView {
                                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
                                         ForEach(filteredItems) { item in
-                                            let isPicked = selection[field.key] == item.id
+                                            let isPicked = activeSelection[field.key] == item.id
                                             Button {
-                                                Haptics.selection()
-                                                if item.isDefault || isPicked {
-                                                    selection.removeValue(forKey: field.key)
-                                                } else {
-                                                    selection[field.key] = item.id
-                                                }
+                                                pickItem(item, in: field.key)
                                             } label: {
                                                 VStack(spacing: 5) {
                                                     ZStack(alignment: .topTrailing) {
@@ -2178,7 +2266,7 @@ struct SkinForgeTabView: View {
 
                         if animationEnabled {
                             LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                                ForEach(animPresets, id: \.id) { preset in
+                                ForEach(store.skinAnimations) { preset in
                                     let active = healStyle == preset.id && tireStyle == preset.id && windowStyle == (preset.id == 4 ? 1 : preset.id)
                                     Button {
                                         Haptics.selection()
@@ -2244,7 +2332,7 @@ struct SkinForgeTabView: View {
 
                         if fistEnabled {
                             LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                                ForEach(fistPresets, id: \.id) { fist in
+                                ForEach(store.skinFists) { fist in
                                     let active = fistStyle == fist.id
                                     Button {
                                         Haptics.selection()
@@ -2267,6 +2355,48 @@ struct SkinForgeTabView: View {
                                 }
                             }
                         }
+                        Divider().background(AppTheme.gamingBorder)
+
+                        Toggle(isOn: $gunsEnabled.animation(.spring(response: 0.25, dampingFraction: 0.85))) {
+                            HStack(spacing: 8) {
+                                Circle().fill(gunsEnabled ? AppTheme.statusSuccess : AppTheme.statusError).frame(width: 8, height: 8)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text("Súng (Tất cả)").font(.system(size: 13.5, weight: .semibold)).foregroundColor(.white)
+                                    Text(gunsEnabled ? "Áp dụng cho skin Phong Xà" : "Tùy chọn 12 skin súng")
+                                        .font(.system(size: 10.5))
+                                        .foregroundColor(gunsEnabled ? Color(hex: 0xFFD166) : AppTheme.gamingTextSecondary)
+                                }
+                            }
+                        }
+                        .tint(AppTheme.gamingBlue)
+
+                        if gunsEnabled {
+                            LazyVGrid(columns: [
+                                GridItem(.flexible(), spacing: 6),
+                                GridItem(.flexible(), spacing: 6),
+                                GridItem(.flexible(), spacing: 6),
+                                GridItem(.flexible(), spacing: 6)
+                            ], spacing: 6) {
+                                ForEach(store.skinGuns) { gun in
+                                    VStack(spacing: 3) {
+                                        skinThumb(urlString: store.previewBaseURL + gun.img, size: 46)
+                                            .frame(maxWidth: .infinity)
+                                        Text(gun.name)
+                                            .font(.system(size: 9, weight: .medium))
+                                            .foregroundColor(AppTheme.gamingTextSecondary)
+                                            .lineLimit(1)
+                                    }
+                                    .padding(4)
+                                    .background(Color(hex: 0x060E1F))
+                                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(AppTheme.gamingBorder, lineWidth: 0.8))
+                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                }
+                            }
+                            Text("Khôi phục mặc định chưa hỗ trợ súng.")
+                                .font(.system(size: 11))
+                                .foregroundColor(AppTheme.gamingTextSecondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                     }
                     .font(.system(size: 13, weight: .medium))
                     .foregroundColor(AppTheme.gamingText)
@@ -2277,13 +2407,14 @@ struct SkinForgeTabView: View {
                     store: store,
                     onGenerate: {
                         let opts: [String: Any] = [
-                            "selection": selection,
+                            "selection": activeSelection,
                             "animation_enabled": animationEnabled,
                             "heal": healStyle,
                             "tire": tireStyle,
                             "window_jump": windowStyle,
                             "fist_enabled": fistEnabled,
-                            "fist_id": fistStyle
+                            "fist_id": fistStyle,
+                            "guns_enabled": gunsEnabled
                         ]
                         Task { await store.generate(module: .skin, options: opts, auth: authManager) }
                     },
