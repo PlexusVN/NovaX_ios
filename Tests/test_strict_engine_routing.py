@@ -36,6 +36,8 @@ class StrictEngineRouting(unittest.TestCase):
         store = (HELPERS / 'ContainerStore.swift').read_text(encoding='utf-8')
         self.assertIn('case .carrierRequired, .serviceUnavailable:', store)
         self.assertIn('try runDiscovery(useHotdog: true)', store)
+        self.assertIn('WorseQueryHelper.markGroupAccessDenied()', store)
+        self.assertIn('func markGroupAccessDenied()', wq)
         self.assertIn('acquireExactDirectoryAccess', hotdog)
         self.assertIn('acquireExactDirectoryAccess', wq)
         self.assertIn('worse_query(effectiveTarget, group, !firstAlt, createDir)', wq)

@@ -129,7 +129,13 @@ public enum HotdogHelper {
             return "Dịch vụ Siri Shortcuts (siriactionsd) đang từ chối kết nối (EPERM). Hãy khởi động lại iPhone rồi mở lại NovaX."
         }
         let status = statusText
-        if !hasCarrier && status.localizedCaseInsensitiveContains("carrier") {
+        if status.localizedCaseInsensitiveContains("4097")
+            || status.localizedCaseInsensitiveContains("VoiceShortcuts")
+            || status.localizedCaseInsensitiveContains("doesn't recognize") {
+            return "Dịch vụ Siri Shortcuts (siriactionsd) chưa nhận diện được chữ ký của bản cài đặt này (4097). Hãy khởi động lại iPhone hoặc ký lại bằng chứng chỉ khác (bật Match provisioning identifier)."
+        }
+        if status.localizedCaseInsensitiveContains("no FileProvider carrier")
+            || (!hasCarrier && status.localizedCaseInsensitiveContains("carrier")) {
             return "Cần chọn một thư mục nằm trong mục 'Trên iPhone' (FileProvider carrier) để bật hotd0g trên phiên bản iOS này."
         }
         return nil

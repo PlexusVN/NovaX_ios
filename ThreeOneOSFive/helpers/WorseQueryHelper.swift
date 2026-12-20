@@ -171,6 +171,14 @@ public final class WorseQueryHelper {
         return isOSSupported && !denied && isAppGroupConfigured
     }
 
+    static func markGroupAccessDenied() {
+        groupStateLock.lock()
+        verifiedGroup = nil
+        groupProbeCompleted = true
+        runtimeDenied = true
+        groupStateLock.unlock()
+    }
+
     static var preparationContext: String {
         "OS build=\(AppInfo.osBuild)\nSigned App Groups=\(NovaXSignedApplicationGroups().joined(separator: ", "))\nCandidates=\(candidateAppGroups.joined(separator: ", "))"
     }
@@ -202,6 +210,7 @@ public final class WorseQueryHelper {
             reports.append("SELECTED writable_group=\(group)")
             return reports.joined(separator: "\n")
         }
+        markGroupAccessDenied()
         reports.append("Không có App Group nào vượt qua kiểm tra ghi/symlink. Hãy ký lại NovaX bằng profile cấp App Group tương ứng; chỉ thêm tên group vào IPA không tự cấp quyền truy cập.")
         throw WorseQueryError.localFilesystemFailure(reports.joined(separator: "\n"))
     }

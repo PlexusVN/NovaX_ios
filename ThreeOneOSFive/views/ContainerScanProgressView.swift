@@ -131,12 +131,55 @@ struct IOS27PreparationView: View {
     private var isPreparing: Bool { preparation.state == .idle || preparation.state == .preparing }
     private var isReady: Bool { preparation.state == .ready }
     private var platformLabel: String { "iOS \(AppInfo.versionTuple.major)" }
-    private var isHotdogRoute: Bool { ExploitSupportPolicy.currentEffectiveAccessProvider == .hotdog }
+    private var isHotdogRoute: Bool {
+        if ExploitSupportPolicy.currentEffectiveAccessProvider == .hotdog { return true }
+        guard HotdogHelper.isOSSupported, let failure = preparation.failure else { return false }
+        return failure.localizedCaseInsensitiveContains("hotd0g")
+            || failure.localizedCaseInsensitiveContains("carrier")
+            || failure.localizedCaseInsensitiveContains("4097")
+            || failure.localizedCaseInsensitiveContains("siriactionsd")
+    }
 
     private var failureDetailText: String {
         if let carrierError, !carrierError.isEmpty { return carrierError }
         if isHotdogRoute, let diag = HotdogHelper.diagnosticMessage, !diag.isEmpty {
             return diag
+        }
+        if let failure = preparation.failure, !failure.isEmpty {
+            return Self.friendlyFailureMessage(failure)
+        }
+        return "Hãy thử lại sau giây lát. Nếu tình trạng tiếp diễn, hãy liên hệ hỗ trợ."
+    }
+
+    private static func friendlyFailureMessage(_ raw: String) -> String {
+        if raw.localizedCaseInsensitiveContains("no FileProvider carrier")
+            || raw.localizedCaseInsensitiveContains("FileProvider carrier")
+            || raw.localizedCaseInsensitiveContains("carrier") {
+            return "Cần chọn một thư mục nằm trong mục 'Trên iPhone' (FileProvider carrier). Bấm 'Chọn thư mục carrier (Trên iPhone)' bên dưới và chọn một thư mục bất kỳ trong Tệp → Trên iPhone."
+        }
+        if raw.localizedCaseInsensitiveContains("4097")
+            || raw.localizedCaseInsensitiveContains("siriactionsd")
+            || raw.localizedCaseInsensitiveContains("VoiceShortcuts")
+            || raw.localizedCaseInsensitiveContains("doesn't recognize") {
+            return "Dịch vụ Siri Shortcuts (siriactionsd) chưa nhận diện được chữ ký của bản cài đặt này (4097). Hãy khởi động lại iPhone hoặc ký lại bằng chứng chỉ khác (bật Match provisioning identifier)."
+        }
+        if raw.contains("Bản ký bị lệch định danh")
+            || raw.contains("application-identifier")
+            || raw.contains("chưa ghi nhận đăng ký") {
+            return raw
+        }
+        if raw.contains("WQ02")
+            || raw.contains("Chưa xác minh được thư mục dữ liệu")
+            || raw.contains("active (") {
+            return "Chưa tìm thấy dữ liệu Free Fire (com.garena.ffvn) trên thiết bị. Hãy kiểm tra bạn đã cài đúng bản Free Fire chưa rồi bấm Thử lại."
+        }
+        if raw.contains("WQ04")
+            || raw.contains("App Group") {
+            return "Bản ký hiện tại chưa có quyền App Group hợp lệ (WQ04). Hãy ký lại bằng chứng chỉ hỗ trợ App Group hoặc dùng tùy chọn chọn thư mục carrier bên dưới."
+        }
+        if let firstLine = raw.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: true).first,
+           !firstLine.isEmpty {
+            return String(firstLine.prefix(240))
         }
         return "Hãy thử lại sau giây lát. Nếu tình trạng tiếp diễn, hãy liên hệ hỗ trợ."
     }

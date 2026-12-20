@@ -411,11 +411,30 @@ enum ContainerStore {
                             try ContainerScanProgress.shared.checkCancellation(sessionID)
                             do { try inspect(child, source: "hotdog_list") }
                             catch is CancellationError { throw CancellationError() }
-                            catch { lastGrantError = error }
+                            catch {
+                                lastGrantError = error
+                                if blocksPreparationImmediately(error) { throw error }
+                            }
                             if found.count == targets.count { break }
                         }
                     }
-                    if found.isEmpty { throw lastGrantError ?? HotdogError.tokenDenied(HotdogHelper.statusText) }
+                    if found.isEmpty {
+                        if grants == 0, let lastGrantError { throw lastGrantError }
+                        if !conflictingTargets.isEmpty {
+                            throw WorseQueryError.containerDiscoveryFailed("IDENTITY conflict: xung đột định danh ứng dụng")
+                        }
+                        if readable > 0 {
+                            ContainerScanProgress.shared.checkpoint(sessionID,
+                                message: "Đã đọc \(readable) thư mục ứng dụng bằng hotd0g nhưng chưa tìm thấy \(targets.sorted().joined(separator: ", ")).")
+                            throw WorseQueryError.containerDiscoveryFailed(targets.sorted().joined(separator: ", "))
+                        }
+                        if let lastGrantError { throw lastGrantError }
+                        let rawStatus = HotdogHelper.statusText
+                        if rawStatus.hasPrefix("active (") || rawStatus.isEmpty {
+                            throw WorseQueryError.containerDiscoveryFailed(targets.sorted().joined(separator: ", "))
+                        }
+                        throw HotdogError.tokenDenied(rawStatus)
+                    }
                     return found
                 }
 
@@ -479,6 +498,7 @@ enum ContainerStore {
                 switch error {
                 case .appGroupUnavailable, .localFilesystemFailure, .symlinkCreationFailed,
                      .queryRejected, .kernelRefusedExtension, .extensionConsumptionFailed:
+                    WorseQueryHelper.markGroupAccessDenied()
                     ContainerScanProgress.shared.checkpoint(sessionID,
                         message: "worse_query không khả dụng trên bản ký hiện tại; tự động chuyển sang hotd0g…")
                     return try runDiscovery(useHotdog: true)
