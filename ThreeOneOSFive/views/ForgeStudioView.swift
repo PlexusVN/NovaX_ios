@@ -526,7 +526,7 @@ private struct Forge3DPreviewWebView: UIViewRepresentable {
         view.scrollView.isScrollEnabled = false
         context.coordinator.lastPayload = payloadJSON
         let separator = baseURL.contains("?") ? "&" : "?"
-        if let url = URL(string: "\(baseURL)\(separator)view=\(viewKind)&v=5") {
+        if let url = URL(string: "\(baseURL)\(separator)view=\(viewKind)&v=6") {
             view.load(URLRequest(url: url))
         }
         return view
@@ -1627,6 +1627,8 @@ struct ChamsForgeTabView: View {
     @State private var mode = "single"
     @State private var activePreset = "do"
     @State private var chamsColor = Color(hex: 0xFF4015)
+    @State private var chamsLineColor = Color(hex: 0x8A1C05)
+    @State private var chamsLineWidth: Double = 4.0
 
     // SCAN (Hologram) states — character mirrors tint to rim just like web
     @State private var scanPreset = "cyber"
@@ -1650,17 +1652,19 @@ struct ChamsForgeTabView: View {
         ("restore", "GỐC")
     ]
 
-    private let presets: [(id: String, label: String, hex: UInt32)] = [
-        ("do", "ĐỎ", 0xFF4015),
-        ("vang", "VÀNG", 0xF5EC00),
-        ("xanh-la", "XANH LÁ", 0x76BB40),
-        ("cyan", "CYAN", 0x00E5FF)
+    private let presets: [(id: String, label: String, hex: UInt32, line: UInt32)] = [
+        ("do", "ĐỎ", 0xFF4015, 0x8A1C05),
+        ("vang", "VÀNG", 0xF5EC00, 0x857D00),
+        ("xanh-la", "XANH LÁ", 0x76BB40, 0x33601A),
+        ("cyan", "CYAN", 0x00E5FF, 0x006875)
     ]
 
     private var previewPayloadJSON: String {
         let obj: [String: Any] = [
             "mode": mode,
             "color": chamsColor.toHexString(),
+            "outline": chamsLineColor.toHexString(),
+            "width": chamsLineWidth,
             "tint": scanTint.toHexString(),
             "scanColor": scanColor.toHexString(),
             "lineX": scanLineX,
@@ -1727,6 +1731,7 @@ struct ChamsForgeTabView: View {
                                         Haptics.selection()
                                         activePreset = p.id
                                         chamsColor = Color(hex: p.hex)
+                                        chamsLineColor = Color(hex: p.line)
                                     } label: {
                                         HStack(spacing: 6) {
                                             Circle().fill(Color(hex: p.hex)).frame(width: 12, height: 12)
@@ -1747,6 +1752,7 @@ struct ChamsForgeTabView: View {
                                     Haptics.selection()
                                     activePreset = "random"
                                     chamsColor = .randomVibrant()
+                                    chamsLineColor = .randomVibrant()
                                 } label: {
                                     HStack(spacing: 5) {
                                         Image(systemName: "dice.fill").font(.system(size: 11.5))
@@ -1764,6 +1770,24 @@ struct ChamsForgeTabView: View {
 
                             Divider().background(AppTheme.gamingBorder)
                             forgeColorRow(title: "Màu tùy chỉnh", color: $chamsColor) { activePreset = "custom" }
+                        }
+                    }
+
+                    forgeGlassCard {
+                        VStack(spacing: 12) {
+                            HStack {
+                                Text("Viền nhân vật")
+                                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                                    .foregroundColor(.white)
+                                Spacer()
+                            }
+                            forgeColorRow(title: "Màu viền", color: $chamsLineColor)
+                            Divider().background(AppTheme.gamingBorder)
+                            forgeSliderRow(title: "Độ dày viền", value: $chamsLineWidth, range: 0.0...10.0, step: 0.5, format: "%.1f")
+                            Text("Xem trước 3D · cấu hình áp dụng 1 màu đồng nhất.")
+                                .font(.system(size: 11))
+                                .foregroundColor(AppTheme.gamingTextSecondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
 
@@ -1979,6 +2003,8 @@ struct SkinForgeTabView: View {
     @State private var fistEnabled = false
     @State private var fistStyle = 1
     @State private var gunsEnabled = false
+    @State private var showAnimGuideImage = false
+    @State private var showFistGuideImages = false
 
     private var animNames: [String] {
         ["Mặc định"] + store.skinAnimations.map(\.name)
@@ -2320,6 +2346,40 @@ struct SkinForgeTabView: View {
                             }
                         }
 
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("1. Bật hoạt ảnh trong cài đặt: Cài Đặt › Đồ Hoạ › Hoạt Ảnh → chọn Mới.")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundColor(Color(hex: 0xFFD166))
+                            Button {
+                                withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                                    showAnimGuideImage.toggle()
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: showAnimGuideImage ? "chevron.up" : "photo")
+                                        .font(.system(size: 10.5))
+                                    Text(showAnimGuideImage ? "Ẩn ảnh hướng dẫn" : "Xem ảnh hướng dẫn")
+                                        .font(.system(size: 11, weight: .semibold))
+                                }
+                                .foregroundColor(AppTheme.gamingBlueBright)
+                            }
+                            .buttonStyle(.plain)
+
+                            if showAnimGuideImage {
+                                AsyncImage(url: URL(string: store.previewBaseURL + "anim/hoat-anh-moi.jpg")) { phase in
+                                    if case .success(let image) = phase {
+                                        image.resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    }
+                                }
+                                .frame(maxHeight: 150)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(10)
+                        .background(Color(hex: 0xFFD166).opacity(0.08))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color(hex: 0xFFD166).opacity(0.28), lineWidth: 1))
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
                         Divider().background(AppTheme.gamingBorder)
 
                         Toggle(isOn: $fistEnabled.animation(.spring(response: 0.25, dampingFraction: 0.85))) {
@@ -2355,6 +2415,58 @@ struct SkinForgeTabView: View {
                                 }
                             }
                         }
+
+                        let chosenFistName = store.skinFists.first(where: { $0.id == fistStyle })?.name ?? "Chidori"
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("⚠️ Lưu ý: Một số skin có thể bị lỗi hiển thị nắm đấm.")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(Color(hex: 0xFFD166))
+                            Text("1. Tải tài nguyên nắm đấm \(chosenFistName) trong game.")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundColor(Color(hex: 0xFFD166))
+                            Text("2. Bật hoạt ảnh trong cài đặt: Cài Đặt › Đồ Hoạ › Hoạt Ảnh → chọn Mới.")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundColor(Color(hex: 0xFFD166))
+                            Text("3. Trang bị tay không, ấn nút chạy nhanh → nằm (cầm vũ khí sẽ mất găng).")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundColor(Color(hex: 0xFFD166))
+
+                            Button {
+                                withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                                    showFistGuideImages.toggle()
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: showFistGuideImages ? "chevron.up" : "photo.on.rectangle")
+                                        .font(.system(size: 10.5))
+                                    Text(showFistGuideImages ? "Ẩn ảnh hướng dẫn" : "Xem ảnh hướng dẫn")
+                                        .font(.system(size: 11, weight: .semibold))
+                                }
+                                .foregroundColor(AppTheme.gamingPink)
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.top, 2)
+
+                            if showFistGuideImages {
+                                HStack(spacing: 6) {
+                                    ForEach(["anim/hoat-anh-moi.jpg", "anim/fist-step-run.jpg", "anim/fist-step-lie.jpg"], id: \.self) { imgRel in
+                                        AsyncImage(url: URL(string: store.previewBaseURL + imgRel)) { phase in
+                                            if case .success(let image) = phase {
+                                                image.resizable().scaledToFill()
+                                            }
+                                        }
+                                        .frame(height: 68)
+                                        .frame(maxWidth: .infinity)
+                                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    }
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(10)
+                        .background(Color(hex: 0xFFD166).opacity(0.08))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color(hex: 0xFFD166).opacity(0.28), lineWidth: 1))
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         Divider().background(AppTheme.gamingBorder)
 
                         Toggle(isOn: $gunsEnabled.animation(.spring(response: 0.25, dampingFraction: 0.85))) {
