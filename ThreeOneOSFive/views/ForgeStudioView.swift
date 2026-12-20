@@ -243,7 +243,8 @@ final class ForgeStudioStore: ObservableObject {
         }
         if let url = URL(string: previewBaseURL + "skin-catalog.json") {
             do {
-                let (data, _) = try await URLSession.shared.data(from: url)
+                let req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+                let (data, _) = try await URLSession.shared.data(for: req)
                 if let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                    let rawFields = obj["fields"] as? [[String: Any]] {
                     skinFields = parseSkinFields(rawFields)
@@ -502,9 +503,13 @@ private struct Forge3DPreviewWebView: UIViewRepresentable {
     let viewKind: String
     let payloadJSON: String
 
+    private static let previewCacheGenKey = "forge.preview.cache.gen"
+    private static let previewCacheGen = "7.018"
+
     final class Coordinator: NSObject, WKNavigationDelegate {
         var loaded = false
         var lastPayload = ""
+        var loadedBaseURL = ""
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             loaded = true
@@ -516,6 +521,27 @@ private struct Forge3DPreviewWebView: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
+    private func previewURL() -> URL? {
+        let separator = baseURL.contains("?") ? "&" : "?"
+        return URL(string: "\(baseURL)\(separator)view=\(viewKind)&v=7")
+    }
+
+    private func loadPreview(_ webView: WKWebView, into coordinator: Coordinator) {
+        coordinator.loaded = false
+        coordinator.loadedBaseURL = baseURL
+        guard let url = previewURL() else { return }
+        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+        if UserDefaults.standard.string(forKey: Self.previewCacheGenKey) != Self.previewCacheGen {
+            let cacheTypes: Set<String> = [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache]
+            WKWebsiteDataStore.default().removeData(ofTypes: cacheTypes, modifiedSince: .distantPast) {
+                UserDefaults.standard.set(Self.previewCacheGen, forKey: Self.previewCacheGenKey)
+                webView.load(request)
+            }
+        } else {
+            webView.load(request)
+        }
+    }
+
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
@@ -525,14 +551,16 @@ private struct Forge3DPreviewWebView: UIViewRepresentable {
         view.backgroundColor = UIColor(Color(hex: 0x071022))
         view.scrollView.isScrollEnabled = false
         context.coordinator.lastPayload = payloadJSON
-        let separator = baseURL.contains("?") ? "&" : "?"
-        if let url = URL(string: "\(baseURL)\(separator)view=\(viewKind)&v=6") {
-            view.load(URLRequest(url: url))
-        }
+        loadPreview(view, into: context.coordinator)
         return view
     }
 
     func updateUIView(_ uiView: WKWebView, context: Context) {
+        if context.coordinator.loadedBaseURL != baseURL {
+            context.coordinator.lastPayload = payloadJSON
+            loadPreview(uiView, into: context.coordinator)
+            return
+        }
         guard context.coordinator.lastPayload != payloadJSON else { return }
         context.coordinator.lastPayload = payloadJSON
         if context.coordinator.loaded {
@@ -2031,7 +2059,7 @@ struct SkinForgeTabView: View {
 
     private var previewPayloadJSON: String {
         let obj: [String: Any] = ["mode": "skin", "selection": activeSelection]
-        if let data = try? JSONSerialization.data(withJSONObject: obj),
+        if let data = try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys]),
            let str = String(data: data, encoding: .utf8) {
             return str
         }
