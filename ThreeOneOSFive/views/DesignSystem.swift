@@ -642,102 +642,355 @@ struct SplashBackdrop: View {
     }
 }
 
-struct NovaXDeveloperContact: Identifiable {
+struct NovaXDeveloperContact: Identifiable, Codable, Equatable {
     let id: String
     let name: String
     let initials: String
-    let telegram: String
+    let subtitle: String
+    let buttonTitle: String
+    let urlString: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, initials, subtitle
+        case buttonTitle = "button_title"
+        case urlString = "url"
+    }
 }
 
-enum NovaXDeveloperDirectory {
-    static let contacts: [NovaXDeveloperContact] = [
-        NovaXDeveloperContact(
-            id: "minh-khai",
-            name: "Minh Khải",
-            initials: "MK",
-            telegram: "@trnmnhkh"
-        )
-    ]
+struct NovaXCommunityLink: Identifiable, Codable, Equatable {
+    let id: String
+    let title: String
+    let urlString: String
 
-    static func openTelegram(_ username: String) {
-        let normalizedUsername = username.trimmingCharacters(in: CharacterSet(charactersIn: "@"))
-        guard let appURL = URL(string: "tg://resolve?domain=\(normalizedUsername)"),
-              let webURL = URL(string: "https://t.me/\(normalizedUsername)") else { return }
+    enum CodingKeys: String, CodingKey {
+        case id, title
+        case urlString = "url"
+    }
+}
 
-        UIApplication.shared.open(appURL, options: [:]) { opened in
-            guard !opened else { return }
-            DispatchQueue.main.async {
-                UIApplication.shared.open(webURL)
-            }
+@MainActor
+final class NovaXPublicLinksStore: ObservableObject {
+    static let shared = NovaXPublicLinksStore()
+
+    @Published private(set) var developerContacts: [NovaXDeveloperContact] = []
+    @Published private(set) var communityLinks: [NovaXCommunityLink] = []
+    @Published private(set) var isLoading: Bool = false
+
+    private let devDefaultsKey = "novax.public.developer_links.v1"
+    private let commDefaultsKey = "novax.public.community_links.v1"
+    private var lastFetchAt: Date?
+
+    private struct ConfigPayload: Decodable {
+        let success: Bool
+        let config: ConfigBody?
+    }
+
+    private struct ConfigBody: Decodable {
+        let developerLinks: [NovaXDeveloperContact]?
+        let communityLinks: [NovaXCommunityLink]?
+
+        enum CodingKeys: String, CodingKey {
+            case developerLinks = "developer_links"
+            case communityLinks = "community_links"
         }
     }
 
+    private init() {
+        loadCached()
+    }
+
+    private func loadCached() {
+        let defaults = UserDefaults.standard
+        if let rawDev = defaults.data(forKey: devDefaultsKey),
+           let decoded = try? JSONDecoder().decode([NovaXDeveloperContact].self, from: rawDev) {
+            developerContacts = decoded
+        }
+        if let rawComm = defaults.data(forKey: commDefaultsKey),
+           let decoded = try? JSONDecoder().decode([NovaXCommunityLink].self, from: rawComm) {
+            communityLinks = decoded
+        }
+    }
+
+    func refresh(force: Bool = false) async {
+        if isLoading { return }
+        if !force, let lastFetchAt, Date().timeIntervalSince(lastFetchAt) < 15,
+           (!developerContacts.isEmpty || !communityLinks.isEmpty) {
+            return
+        }
+        guard let url = URL(string: AppSecurityConfiguration.apiOrigin + "/api/client/config") else { return }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 8
+        request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let (data, response) = try await SecureAPIClient.shared.data(for: request)
+            guard (200..<300).contains(response.statusCode),
+                  data.count <= 256 * 1024 else { return }
+            let decoded = try JSONDecoder().decode(ConfigPayload.self, from: data)
+            guard decoded.success, let cfg = decoded.config else { return }
+            if let devs = cfg.developerLinks {
+                developerContacts = devs
+                if let encoded = try? JSONEncoder().encode(devs) {
+                    UserDefaults.standard.set(encoded, forKey: devDefaultsKey)
+                }
+            }
+            if let comms = cfg.communityLinks {
+                communityLinks = comms
+                if let encoded = try? JSONEncoder().encode(comms) {
+                    UserDefaults.standard.set(encoded, forKey: commDefaultsKey)
+                }
+            }
+            lastFetchAt = Date()
+        } catch {
+            // Preserve last cached server links offline without hardcoding fallbacks.
+        }
+    }
+}
+
+enum NovaXDeveloperDirectory {
+    static func openLink(_ raw: String) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if let handle = telegramHandle(from: trimmed),
+           let appURL = URL(string: "tg://resolve?domain=\(handle)"),
+           let webURL = URL(string: "https://t.me/\(handle)") {
+            UIApplication.shared.open(appURL, options: [:]) { opened in
+                guard !opened else { return }
+                DispatchQueue.main.async {
+                    UIApplication.shared.open(webURL)
+                }
+            }
+            return
+        }
+        if let url = URL(string: trimmed) {
+            UIApplication.shared.open(url)
+        }
+    }
+
+    static func openTelegram(_ username: String) {
+        openLink(username)
+    }
+
+    private static func telegramHandle(from raw: String) -> String? {
+        if raw.hasPrefix("@") {
+            let h = String(raw.dropFirst()).trimmingCharacters(in: .whitespacesAndNewlines)
+            return h.isEmpty ? nil : h
+        }
+        guard let url = URL(string: raw),
+              let host = url.host?.lowercased(),
+              host == "t.me" || host == "telegram.me" else { return nil }
+        let pathParts = url.pathComponents.filter { $0 != "/" && !$0.isEmpty }
+        guard pathParts.count == 1, !pathParts[0].hasPrefix("+") else { return nil }
+        return pathParts[0]
+    }
 }
 
 struct DeveloperContactsList: View {
+    @ObservedObject private var linksStore = NovaXPublicLinksStore.shared
+    var useLightSurface: Bool = false
+
     var body: some View {
         VStack(spacing: 15) {
-            ForEach(Array(NovaXDeveloperDirectory.contacts.enumerated()), id: \.element.id) { index, developer in
-                VStack(spacing: 12) {
-                    HStack(spacing: 12) {
-                        ZStack {
-                            Circle()
-                                .fill(
+            if linksStore.developerContacts.isEmpty {
+                HStack(spacing: 10) {
+                    if linksStore.isLoading {
+                        ProgressView()
+                            .tint(AppTheme.gamingBlueBright)
+                        Text("Đang tải liên kết từ máy chủ...")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(useLightSurface ? AppTheme.grey500 : Color(hex: 0x91A4C0))
+                    } else {
+                        Text("Chưa có liên kết từ máy chủ.")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(useLightSurface ? AppTheme.grey500 : Color(hex: 0x91A4C0))
+                        Spacer()
+                        Button("Tải lại") {
+                            Task { await linksStore.refresh(force: true) }
+                        }
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(AppTheme.gamingBlueBright)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 6)
+            } else {
+                ForEach(Array(linksStore.developerContacts.enumerated()), id: \.element.id) { index, developer in
+                    VStack(spacing: 12) {
+                        HStack(spacing: 12) {
+                            ZStack {
+                                Circle()
+                                    .fill(
+                                        LinearGradient(
+                                            colors: [AppTheme.gamingBlue, AppTheme.gamingViolet],
+                                            startPoint: .topLeading,
+                                            endPoint: .bottomTrailing
+                                        )
+                                    )
+                                    .frame(width: 44, height: 44)
+                                    .shadow(color: AppTheme.gamingBlue.opacity(0.35), radius: 6, x: 0, y: 0)
+
+                                Text(developer.initials)
+                                    .font(.system(size: 14, weight: .heavy, design: .monospaced))
+                                    .foregroundStyle(Color.white)
+                            }
+
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(developer.name)
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(AppTheme.gamingBlueBright)
+                                if !developer.subtitle.isEmpty {
+                                    Text(developer.subtitle)
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .foregroundStyle(useLightSurface ? AppTheme.grey500 : Color(hex: 0x91A4C0))
+                                }
+                            }
+                            Spacer()
+                        }
+
+                        Button {
+                            Haptics.light()
+                            NovaXDeveloperDirectory.openLink(developer.urlString)
+                        } label: {
+                            Label(developer.buttonTitle, systemImage: "arrow.up.right.circle.fill")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity, minHeight: 42)
+                                .background(
                                     LinearGradient(
-                                        colors: [AppTheme.gamingBlue, AppTheme.gamingViolet],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
+                                        colors: [AppTheme.gamingBlue, AppTheme.gamingViolet, AppTheme.gamingPink],
+                                        startPoint: .leading,
+                                        endPoint: .trailing
                                     )
                                 )
-                                .frame(width: 44, height: 44)
-                                .shadow(color: AppTheme.gamingBlue.opacity(0.35), radius: 6, x: 0, y: 0)
-
-                            Text(developer.initials)
-                                .font(.system(size: 14, weight: .heavy, design: .monospaced))
-                                .foregroundStyle(Color.white)
-                        }
-
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(developer.name)
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(AppTheme.gamingBlueBright)
-                            Text("Telegram: \(developer.telegram)")
-                                .font(.system(size: 11, design: .monospaced))
-                                .foregroundStyle(Color(hex: 0x91A4C0))
-                        }
-                        Spacer()
-                    }
-
-                    Button {
-                        Haptics.light()
-                        NovaXDeveloperDirectory.openTelegram(developer.telegram)
-                    } label: {
-                        Label("Mở Telegram", systemImage: "paperplane.fill")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity, minHeight: 42)
-                            .background(
-                                LinearGradient(
-                                    colors: [AppTheme.gamingBlue, AppTheme.gamingViolet, AppTheme.gamingPink],
-                                    startPoint: .leading,
-                                    endPoint: .trailing
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .stroke(Color.white.opacity(0.15), lineWidth: 1)
                                 )
-                            )
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .stroke(Color.white.opacity(0.15), lineWidth: 1)
-                            )
-                            .shadow(color: AppTheme.gamingBlue.opacity(0.28), radius: 6, x: 0, y: 2)
+                                .shadow(color: AppTheme.gamingBlue.opacity(0.28), radius: 6, x: 0, y: 2)
+                        }
+                        .buttonStyle(GamingPressButtonStyle(scale: 0.985))
                     }
-                    .buttonStyle(GamingPressButtonStyle(scale: 0.985))
+
+                    if index < linksStore.developerContacts.count - 1 {
+                        Rectangle()
+                            .fill(useLightSurface ? AppTheme.grey200 : Color(hex: 0x1E3A5F).opacity(0.8))
+                            .frame(height: 1)
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct NovaXCommunitySheetOverlay: View {
+    @Binding var isPresented: Bool
+    @ObservedObject private var linksStore = NovaXPublicLinksStore.shared
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.65)
+                .ignoresSafeArea()
+                .onTapGesture {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+                        isPresented = false
+                    }
                 }
 
-                if index < NovaXDeveloperDirectory.contacts.count - 1 {
-                    Rectangle()
-                        .fill(Color(hex: 0x1E3A5F).opacity(0.8))
-                        .frame(height: 1)
+            VStack(spacing: 0) {
+                VStack(spacing: 8) {
+                    Image(systemName: "person.3.fill")
+                        .font(.system(size: 28))
+                        .foregroundStyle(AppTheme.gamingBlueBright)
+                        .padding(.top, 8)
+                    Text("Tham gia cộng đồng")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(Color(hex: 0xF4F8FF))
+                    Text("Chọn kênh bên dưới để nhận key và hỗ trợ mới nhất.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color(hex: 0x91A4C0))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 24)
                 }
+                .padding(.vertical, 20)
+
+                Rectangle().fill(Color(hex: 0x1E3A5F)).frame(height: 1)
+
+                VStack(spacing: 12) {
+                    if linksStore.communityLinks.isEmpty {
+                        if linksStore.isLoading {
+                            ProgressView()
+                                .tint(AppTheme.gamingBlueBright)
+                                .padding(.vertical, 10)
+                        } else {
+                            Text("Chưa có kênh cộng đồng nào trên máy chủ.")
+                                .font(.system(size: 13))
+                                .foregroundStyle(Color(hex: 0x91A4C0))
+                            Button("Tải lại") {
+                                Task { await linksStore.refresh(force: true) }
+                            }
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(AppTheme.gamingBlueBright)
+                        }
+                    } else {
+                        ForEach(linksStore.communityLinks) { item in
+                            Button {
+                                Haptics.light()
+                                NovaXDeveloperDirectory.openLink(item.urlString)
+                                withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+                                    isPresented = false
+                                }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "arrow.up.right.circle.fill")
+                                    Text(item.title)
+                                }
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundStyle(Color(hex: 0xF4F8FF))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 14)
+                                .background(Color(hex: 0x071122))
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .stroke(Color(hex: 0x1E3A5F), lineWidth: 1)
+                                )
+                            }
+                            .buttonStyle(GamingPressButtonStyle(scale: 0.985))
+                        }
+                    }
+                }
+                .padding(16)
+
+                Rectangle().fill(Color(hex: 0x1E3A5F)).frame(height: 1)
+
+                Button {
+                    Haptics.light()
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+                        isPresented = false
+                    }
+                } label: {
+                    Text("Đóng")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color(hex: 0xB6C6DF))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 16)
+                }
+            }
+            .background(Color(hex: 0x0B1628))
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .stroke(Color(hex: 0x1E3A5F), lineWidth: 1)
+            )
+            .shadow(color: Color.black.opacity(0.55), radius: 35, x: 0, y: 15)
+            .padding(.horizontal, 28)
+        }
+        .task {
+            if linksStore.communityLinks.isEmpty {
+                await linksStore.refresh(force: true)
             }
         }
     }

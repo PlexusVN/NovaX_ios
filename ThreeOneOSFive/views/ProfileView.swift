@@ -15,6 +15,7 @@ struct ProfileView: View {
     @ObservedObject private var updateManager = UpdateManager.shared
 
     @State private var showLogoutModal: Bool = false
+    @State private var showCommunityAlert: Bool = false
     @State private var appear: Bool = false
 
     private static let version: String = AppUpdateChecker.currentVersion
@@ -64,7 +65,15 @@ struct ProfileView: View {
                         .transition(.scale(scale: 0.96).combined(with: .opacity))
                         .zIndex(50)
                 }
+                if showCommunityAlert {
+                    NovaXCommunitySheetOverlay(isPresented: $showCommunityAlert)
+                        .transition(.scale(scale: 0.96).combined(with: .opacity))
+                        .zIndex(60)
+                }
             }
+        }
+        .task {
+            await NovaXPublicLinksStore.shared.refresh()
         }
         .onAppear {
             withAnimation(.easeOut(duration: 0.55)) { appear = true }
@@ -555,7 +564,28 @@ struct ProfileView: View {
                 .frame(height: 1)
                 .padding(.vertical, 16)
 
-            DeveloperContactsList()
+            DeveloperContactsList(useLightSurface: true)
+
+            Button {
+                Haptics.light()
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+                    showCommunityAlert = true
+                }
+            } label: {
+                Label("Cộng đồng", systemImage: "person.3.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(AppTheme.gamingText)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 44)
+                    .background(AppTheme.gamingSurfaceRaised)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(AppTheme.grey200, lineWidth: 1)
+                    )
+            }
+            .buttonStyle(GamingPressButtonStyle(scale: 0.985))
+            .padding(.top, 16)
         }
         .padding(20)
         .background(AppTheme.paperRaised)

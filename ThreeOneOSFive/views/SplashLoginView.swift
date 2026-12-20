@@ -134,10 +134,13 @@ struct SplashLoginView: View {
         }
         .overlay {
             if showCommunityAlert {
-                communityAlert
+                NovaXCommunitySheetOverlay(isPresented: $showCommunityAlert)
                     .transition(.scale(scale: 0.96).combined(with: .opacity))
                     .zIndex(100)
             }
+        }
+        .task {
+            await NovaXPublicLinksStore.shared.refresh()
         }
         .onAppear {
             startLoadingSequence()
@@ -886,94 +889,6 @@ struct SplashLoginView: View {
                 .stroke(AppTheme.gamingBlueBright.opacity(0.25), lineWidth: 1)
         )
         .shadow(color: Color.black.opacity(0.45), radius: 18, x: 0, y: 10)
-    }
-
-    // MARK: - Community alert
-
-    private var communityAlert: some View {
-        ZStack {
-            Color.black.opacity(0.65)
-                .ignoresSafeArea()
-                .onTapGesture {
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-                        showCommunityAlert = false
-                    }
-                }
-
-            VStack(spacing: 0) {
-                VStack(spacing: 8) {
-                    Image(systemName: "person.3.fill")
-                        .font(.system(size: 28))
-                        .foregroundStyle(AppTheme.gamingBlueBright)
-                        .padding(.top, 8)
-                    Text("Tham gia cộng đồng")
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(Color(hex: 0xF4F8FF))
-                    Text("Vui lòng chọn kênh Telegram để nhận key và hỗ trợ.")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Color(hex: 0x91A4C0))
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 24)
-                }
-                .padding(.vertical, 20)
-
-                Rectangle().fill(Color(hex: 0x1E3A5F)).frame(height: 1)
-
-                VStack(spacing: 12) {
-                    communityButton(title: "KEY VN STORE HAX", username: "keyvnstorehax")
-                }
-                .padding(16)
-
-                Rectangle().fill(Color(hex: 0x1E3A5F)).frame(height: 1)
-
-                Button {
-                    Haptics.light()
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-                        showCommunityAlert = false
-                    }
-                } label: {
-                    Text("Đóng")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Color(hex: 0xB6C6DF))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                }
-            }
-            .background(Color(hex: 0x0B1628))
-            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .stroke(Color(hex: 0x1E3A5F), lineWidth: 1)
-            )
-            .shadow(color: Color.black.opacity(0.55), radius: 35, x: 0, y: 15)
-            .padding(.horizontal, 28)
-        }
-    }
-
-    private func communityButton(title: String, username: String) -> some View {
-        Button {
-            Haptics.light()
-            NovaXDeveloperDirectory.openTelegram(username)
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-                showCommunityAlert = false
-            }
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "paperplane.fill")
-                Text(title)
-            }
-            .font(.system(size: 15, weight: .bold))
-            .foregroundStyle(Color(hex: 0xF4F8FF))
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 14)
-            .background(Color(hex: 0x071122))
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(Color(hex: 0x1E3A5F), lineWidth: 1)
-            )
-        }
-        .buttonStyle(GamingPressButtonStyle(scale: 0.985))
     }
 
     // MARK: - Loading sequence (Hiệu ứng load từ từ + thanh tiến trình mượt mà)
