@@ -752,7 +752,7 @@ enum PatchTransaction {
                 try DirectPatchExecutionContext.check()
                 let parentDir = resolved.target.deletingLastPathComponent()
                 if fileManager.fileExists(atPath: parentDir.path) {
-                    try (prepareDirectory ?? DirectPatchDirectoryGrantContext.current)(parentDir)
+                    try (prepareDirectory ?? DirectPatchDirectoryGrantContext.current)?(parentDir)
                 }
                 let existed = fileManager.fileExists(atPath: resolved.target.path)
                 let backupFilename = existed ? "\(resolved.rule.id.uuidString).original" : nil
@@ -824,7 +824,7 @@ enum PatchTransaction {
             }
             for (index, resolved) in resolvedRules.enumerated() {
                 try DirectPatchExecutionContext.check()
-                try (prepareDirectory ?? DirectPatchDirectoryGrantContext.current)(resolved.target.deletingLastPathComponent())
+                try (prepareDirectory ?? DirectPatchDirectoryGrantContext.current)?(resolved.target.deletingLastPathComponent())
                 try beforeWrite?(index)
                 try atomicWrite(
                     resolved.rule.replacementData,
@@ -956,7 +956,7 @@ enum PatchTransaction {
             ) {
                 for (index, item) in resolved.reversed().enumerated() {
                     try DirectPatchExecutionContext.check()
-                    try (prepareDirectory ?? DirectPatchDirectoryGrantContext.current)(item.target.deletingLastPathComponent())
+                    try (prepareDirectory ?? DirectPatchDirectoryGrantContext.current)?(item.target.deletingLastPathComponent())
                     try beforeWrite?(index)
                     if item.record.originalExisted {
                         let backup = transactionDirectory.appendingPathComponent(
