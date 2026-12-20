@@ -50,7 +50,6 @@ private final class IgnoredRemovalFileManager: FileManager, @unchecked Sendable 
         let reapplied = try PatchTransaction.apply(project: project, backupRoot: backup,
             engine: .worseQuery, containerResolver: { _ in container })
         let sidecar = backup.appendingPathComponent(".engine-applications/\(project.id.uuidString).plist")
-        let previousSidecar = try Data(contentsOf: sidecar)
         let journalData = try Data(contentsOf: reapplied.journalURL)
         var damaged = try PropertyListSerialization.propertyList(from: journalData, format: nil) as! [String: Any]
         var damagedEngine = damaged["engineRecord"] as! [String: Any]
@@ -65,15 +64,15 @@ private final class IgnoredRemovalFileManager: FileManager, @unchecked Sendable 
         try check(try Data(contentsOf: target) == replacement, "invalid provenance never changes target")
         try journalData.write(to: reapplied.journalURL)
 
-        try files.removeItem(at: sidecar)
+        try PatchTransaction.restore(receipt: reapplied, containerResolver: { _ in container })
+        let previousSidecar = try Data(contentsOf: sidecar)
         do {
             _ = try PatchTransaction.apply(project: project, backupRoot: backup,
                 engine: .worseQuery, containerResolver: { _ in container },
                 beforeProvenanceWrite: { throw DirectCheckError.injected })
             throw DirectCheckError.failed("provenance failure ignored")
         } catch DirectCheckError.injected { }
-        try previousSidecar.write(to: sidecar)
-        try check(try Data(contentsOf: target) == replacement, "pre-commit failure leaves target unchanged")
+        try check(try Data(contentsOf: target) == original, "pre-commit failure leaves target unchanged")
         try check(try Data(contentsOf: sidecar) == previousSidecar, "pre-commit failure preserves sidecar")
 
         let removalRoot = root.appendingPathComponent("verified-removal")
