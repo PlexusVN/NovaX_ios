@@ -2,8 +2,11 @@ import Foundation
 import CryptoKit
 // Catalog I/O fixture stays on the 3105 route; actual OS dispatch is exercised
 // separately against the complete production policy and resolver.
+enum AppInfo {
+    static let osBuild = "fixture"
+}
 enum ExploitSupportPolicy {
-    enum AccessProvider { case legacy3105, worseQuery, hotdog }
+    enum AccessProvider { case legacy3105, worseQuery, hotdog, unsupported }
     static let currentAccessProvider = AccessProvider.legacy3105
     static let currentEffectiveAccessProvider = AccessProvider.legacy3105
     static let currentRequiresDirectPreparation = false
@@ -20,14 +23,16 @@ enum ContainerStore {
     static func resolveAppContainerForPatch(bundleID: String) throws -> String { throw CatalogCheckError.failed("device resolution must not be used") }
     static func grantContainerAccess(_ path: String) -> Int64 { 0 }
 }
-enum WorseQueryError: Error { case appGroupUnavailable }
+enum WorseQueryError: Error { case appGroupUnavailable, unsupportedOS(String) }
 enum WorseQueryHelper {
     static var isAvailable: Bool { false }
     static func acquireAccess(for path: String) throws -> Int64 { throw CatalogCheckError.failed("device grant must not be used") }
+    static func acquireExactDirectoryAccess(for directoryPath: String, createDir: Bool = false) throws -> Int64 { throw CatalogCheckError.failed("device grant must not be used") }
 }
 enum HotdogHelper {
     static let isOSSupported = false
     static func acquireAccess(for path: String) throws -> Int64 { throw CatalogCheckError.failed("device grant must not be used") }
+    static func acquireExactDirectoryAccess(for directoryPath: String, createDir: Bool = false) throws -> Int64 { throw CatalogCheckError.failed("device grant must not be used") }
 }
 func sandbox_extension_release_handle(_ handle: Int64) {}
 enum PatchProjectLibrary {
