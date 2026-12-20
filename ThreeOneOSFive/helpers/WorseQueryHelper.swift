@@ -322,7 +322,7 @@ public final class WorseQueryHelper {
         }
     }
 
-    private static func requestSandboxHandle(for effectiveTarget: String, createDir: Bool) throws -> Int64 {
+    private static func requestSandboxHandle(for effectiveTarget: String, scopePath: String, originalPath: String, createDir: Bool) throws -> Int64 {
         guard isOSSupported else {
             let v = "\(ProcessInfo.processInfo.operatingSystemVersion.majorVersion).\(ProcessInfo.processInfo.operatingSystemVersion.minorVersion)"
             throw WorseQueryError.unsupportedOS(v)
@@ -335,6 +335,10 @@ public final class WorseQueryHelper {
 
         guard let group = resolveActiveAppGroup() else {
             throw WorseQueryError.appGroupUnavailable
+        }
+
+        guard isScopeSupported(for: scopePath) else {
+            throw WorseQueryError.invalidPath(originalPath)
         }
 
         let major = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
@@ -384,9 +388,8 @@ public final class WorseQueryHelper {
             throw WorseQueryError.invalidPath(targetPath)
         }
         let canonical = ContainerDiscoveryMerger.canonicalPath(targetPath)
-        guard isScopeSupported(for: canonical) else { throw WorseQueryError.invalidPath(targetPath) }
         let effectiveTarget = containerRoot(for: canonical) ?? canonical
-        return try requestSandboxHandle(for: effectiveTarget, createDir: createDir)
+        return try requestSandboxHandle(for: effectiveTarget, scopePath: canonical, originalPath: targetPath, createDir: createDir)
     }
 
     /// Cấp quyền trực tiếp trên thư mục con cụ thể (theo ghi chú iOS 27.0.1 của WQFiles-main)
@@ -395,8 +398,7 @@ public final class WorseQueryHelper {
             throw WorseQueryError.invalidPath(directoryPath)
         }
         let canonical = ContainerDiscoveryMerger.canonicalPath(directoryPath)
-        guard isScopeSupported(for: canonical) else { throw WorseQueryError.invalidPath(directoryPath) }
-        return try requestSandboxHandle(for: canonical, createDir: createDir)
+        return try requestSandboxHandle(for: canonical, scopePath: canonical, originalPath: directoryPath, createDir: createDir)
     }
 
     /// Giải phóng handle Sandbox Extension
