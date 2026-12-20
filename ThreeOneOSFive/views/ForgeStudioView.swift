@@ -24,7 +24,7 @@ enum ForgeModule: String, CaseIterable, Identifiable {
         case .aim: return "Tùy chỉnh thông số Aim & Anten chuyên sâu"
         case .shader: return "Súng X-Ray 3D & Bom keo tùy chỉnh"
         case .skin: return "Trang phục 3D, hoạt ảnh & nắm đấm"
-        case .chams: return "Chams nhân vật 3D (_MaskColor)"
+        case .chams: return "Chams nhân vật 3D"
         }
     }
 
@@ -1763,7 +1763,7 @@ struct ChamsForgeTabView: View {
                             }
 
                             Divider().background(AppTheme.gamingBorder)
-                            forgeColorRow(title: "Màu tùy chỉnh (_MaskColor)", color: $chamsColor) { activePreset = "custom" }
+                            forgeColorRow(title: "Màu tùy chỉnh", color: $chamsColor) { activePreset = "custom" }
                         }
                     }
 
