@@ -83,6 +83,7 @@ enum WorseQueryHelper {
         return "preflight passed"
     }
     static func invalidateActiveAppGroup() {}
+    static func markGroupAccessDenied() {}
     static func resolveActiveAppGroup() -> String? { "group.fixture" }
     static let isOSSupported = true
     static var isAppGroupConfigured: Bool { !DiscoveryFixture.missingGroup }
