@@ -83,6 +83,19 @@ enum DevicePatchService {
         return [:]
     }
     @MainActor static func apply(project:PatchProject,preparedContainers:[String:URL]?) throws {
+        let targets = (project.rules.map { $0.bundleID + "\0" + $0.relativePath }
+            + project.directories.map { $0.bundleID + "\0" + $0.relativePath }).sorted()
+        try Fixture.store.requireNoUnbackedOverlap(projectID: project.id, targetKeys: targets)
+        let record = PatchEngineApplicationRecord(
+            projectID: project.id,
+            engine: .legacy3105,
+            baseline: .capturedPriorState,
+            targetKeys: targets,
+            journalID: UUID(),
+            phase: .applied
+        )
+        try Fixture.store.save(record)
+        Fixture.journal = .applied
         Fixture.directWrites += 1
         Fixture.events.append("commit")
     }
