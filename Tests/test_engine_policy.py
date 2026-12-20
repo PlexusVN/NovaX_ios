@@ -36,10 +36,7 @@ class EnginePolicyChecks(unittest.TestCase):
 
     def test_ui_and_library_use_only_selected_engine(self):
         settings = (ROOT/'ThreeOneOSFive/views/SettingsView.swift').read_text(encoding='utf-8')
-        self.assertIn('currentAccessProvider == .airLift', settings)
-        ui = (ROOT/'ThreeOneOSFive/views/AirLiftSettingsSection.swift').read_text(encoding='utf-8')
-        self.assertNotIn('Toggle(isOn: $storageCoordinator.useAirLiftForAll)', ui)
-        self.assertNotIn('engineHealthState.isHealthy ||', ui)
+        self.assertNotIn('AirLift', settings)
         library = (ROOT/'ThreeOneOSFive/views/PatchProjectsView.swift').read_text(encoding='utf-8')
         self.assertIn('runPatchLibraryDirectOperation', library)
         self.assertIn('DirectPatchExecutor.run', library)
@@ -47,6 +44,7 @@ class EnginePolicyChecks(unittest.TestCase):
         self.assertIn('configureTargetLoader', app)
         self.assertIn('preparationTargets(auth:', app)
         self.assertNotIn('configureTargets(bundleIDs: AppSecurityConfiguration.protectedBundleIDs)', app)
+        self.assertNotIn('AirLift', app)
 
 
 if __name__ == '__main__':

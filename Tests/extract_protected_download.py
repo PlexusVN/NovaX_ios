@@ -6,7 +6,7 @@ tests previously skipped. It never accesses a device key store or network servic
 """
 from pathlib import Path
 import sys
-from check_airlift_pairing_finish import extract_function
+from source_extract import extract_function
 
 ROOT = Path(__file__).resolve().parents[1]
 HELPERS = ROOT / 'ThreeOneOSFive/helpers'

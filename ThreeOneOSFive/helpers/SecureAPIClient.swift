@@ -95,8 +95,8 @@ final class APIRequestRegistry: @unchecked Sendable {
     }
 }
 
-/// All authenticated API traffic stays on this origin. Public media and the
-/// LocalDevVPN device transport are separate and must never receive API secrets.
+/// All authenticated API traffic stays on this origin. Public media and
+/// device-local transports are separate and must never receive API secrets.
 enum SecureAPIEndpointPolicy {
     static let host = AppSecurityConfiguration.apiHost
 

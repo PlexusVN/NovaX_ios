@@ -275,50 +275,63 @@ final class ForgeStudioStore: ObservableObject {
                     try PatchPackageCodec.decode(pkgData, password: nil)
                 }.value
 
-                if StorageEngineCoordinator.shared.isAirLiftActive {
-                    try await StorageEngineCoordinator.shared.applyPatchProjectInOperation(
-                        decoded.project,
-                        operationID: operationID,
-                        validateAuthorization: {
-                            guard auth.authState == .verified, auth.authenticationRevision == authRevision else {
-                                throw FeaturePatchError.notAuthenticated
-                            }
-                        }
-                    )
-                    self.savePersistedReceipt(nil, for: module)
-                    self.phases[module] = .applied(pkg, nil)
-                } else {
-                    let roots = try await self.resolveForgeContainers(bundleIDs: decoded.project.allBundleIdentifiers)
-                    let networkGeneration = try await NetworkAccessGate.shared.requireAllowed()
-                    try await AppIntegrityRuntime.shared.requireAllowed(force: true)
+                let roots = try await self.resolveForgeContainers(bundleIDs: decoded.project.allBundleIdentifiers)
+                let networkGeneration = try await NetworkAccessGate.shared.requireAllowed()
+                try await AppIntegrityRuntime.shared.requireAllowed(force: true)
+                try NetworkAccessGate.shared.validateGeneration(networkGeneration)
+                guard auth.authState == .verified, auth.authenticationRevision == authRevision else {
+                    throw FeaturePatchError.notAuthenticated
+                }
+                let priorReceipt = self.persistedReceipts[module].flatMap {
+                    DevicePatchService.latestReceipt(projectID: $0.projectID)
+                }
+                let project = decoded.project
+                let matchingProjectReceipt = DevicePatchService.latestReceipt(projectID: project.id)
+                var priorReceipts: [PatchTransactionReceipt] = []
+                if let priorReceipt {
+                    priorReceipts.append(priorReceipt)
+                }
+                if let matchingProjectReceipt,
+                   !priorReceipts.contains(where: { $0.id == matchingProjectReceipt.id && $0.projectID == matchingProjectReceipt.projectID }) {
+                    priorReceipts.append(matchingProjectReceipt)
+                }
+                let receipt: PatchTransactionReceipt = try await DirectPatchExecutor.run(validation: {
                     try NetworkAccessGate.shared.validateGeneration(networkGeneration)
                     guard auth.authState == .verified, auth.authenticationRevision == authRevision else {
                         throw FeaturePatchError.notAuthenticated
                     }
-                    let priorReceipt = self.persistedReceipts[module].flatMap {
-                        DevicePatchService.latestReceipt(projectID: $0.projectID)
-                    }
-                    let project = decoded.project
-                    let receipt: PatchTransactionReceipt = try await DirectPatchExecutor.run(validation: {
-                        try NetworkAccessGate.shared.validateGeneration(networkGeneration)
-                        guard auth.authState == .verified, auth.authenticationRevision == authRevision else {
-                            throw FeaturePatchError.notAuthenticated
-                        }
-                    }) {
-                        try IntegrityCommitBarrier.withCommit {
-                            if let priorReceipt {
-                                try DevicePatchService.restore(receipt: priorReceipt, allowChangedTargets: true, preparedContainers: roots)
+                }) {
+                    try IntegrityCommitBarrier.withCommit {
+                        for existingReceipt in priorReceipts {
+                            do {
+                                try DevicePatchService.restore(receipt: existingReceipt, allowChangedTargets: true, preparedContainers: roots)
+                            } catch PatchPackageError.restoreFailed,
+                                    PatchPackageError.restoreTargetsChanged,
+                                    is PatchRestoreError,
+                                    is PatchEngineStateError {
+                                Self.clearStaleForgeArtifacts(projectID: existingReceipt.projectID, clearLegacyMarkers: false)
                             }
+                        }
+                        do {
+                            return try DevicePatchService.apply(project: project, preparedContainers: roots, allowOverlap: true)
+                        } catch PatchPackageError.projectAlreadyApplied,
+                                PatchEngineStateError.recoveryRequired,
+                                PatchEngineStateError.restoreProviderUnavailable {
+                            Self.clearStaleForgeArtifacts(projectID: project.id, clearLegacyMarkers: true)
                             return try DevicePatchService.apply(project: project, preparedContainers: roots, allowOverlap: true)
                         }
                     }
-                    self.savePersistedReceipt(receipt, for: module)
-                    self.phases[module] = .applied(pkg, receipt)
                 }
+                self.savePersistedReceipt(receipt, for: module)
+                self.phases[module] = .applied(pkg, receipt)
             }
             notices[module] = "Đã kích hoạt cấu hình thành công."
             Haptics.success()
         } catch {
+            if let existing = persistedReceipts[module],
+               DevicePatchService.latestReceipt(projectID: existing.projectID) == nil {
+                savePersistedReceipt(nil, for: module)
+            }
             phases[module] = .ready(pkg)
             reportForgeFailure(action: "Forge \(module.rawValue) apply", error: error, key: auth.licenseKey)
             errors[module] = sanitizeMessage(error)
@@ -326,7 +339,24 @@ final class ForgeStudioStore: ObservableObject {
         }
     }
 
-    func restore(module: ForgeModule) async {
+    private nonisolated static func clearStaleForgeArtifacts(projectID: UUID, clearLegacyMarkers: Bool) {
+        if let backupRoot = try? PatchProjectLibrary.backupRootURL() {
+            let projectBackup = backupRoot.appendingPathComponent(projectID.uuidString, isDirectory: true)
+            let sidecar = backupRoot
+                .appendingPathComponent(".engine-applications", isDirectory: true)
+                .appendingPathComponent("\(projectID.uuidString).plist")
+            try? FileManager.default.removeItem(at: projectBackup)
+            try? FileManager.default.removeItem(at: sidecar)
+        }
+        if clearLegacyMarkers {
+            let defaults = UserDefaults.standard
+            for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("airlift.applied.") {
+                defaults.removeObject(forKey: key)
+            }
+        }
+    }
+
+    func restore(module: ForgeModule, auth: AuthManager) async {
         let pkg = phase(for: module).generatedPackage
         let receipt = phase(for: module).appliedReceipt ?? persistedReceipts[module]
         guard let receipt else {
@@ -357,7 +387,7 @@ final class ForgeStudioStore: ObservableObject {
             Haptics.success()
         } catch {
             phases[module] = .applied(pkg, receipt)
-            reportForgeFailure(action: "Forge \(module.rawValue) restore", error: error, key: "")
+            reportForgeFailure(action: "Forge \(module.rawValue) restore", error: error, key: auth.licenseKey)
             errors[module] = sanitizeMessage(error)
             Haptics.error()
         }
@@ -989,7 +1019,7 @@ struct AimForgeTabView: View {
                         Task { await store.generate(module: .aim, options: opts, auth: authManager) }
                     },
                     onApply: { Task { await store.apply(module: .aim, auth: authManager) } },
-                    onRestore: { Task { await store.restore(module: .aim) } }
+                    onRestore: { Task { await store.restore(module: .aim, auth: authManager) } }
                 )
             }
             .padding(.horizontal, 18)
@@ -1507,7 +1537,7 @@ struct ShaderForgeTabView: View {
                         Task { await store.generate(module: .shader, options: opts, auth: authManager) }
                     },
                     onApply: { Task { await store.apply(module: .shader, auth: authManager) } },
-                    onRestore: { Task { await store.restore(module: .shader) } }
+                    onRestore: { Task { await store.restore(module: .shader, auth: authManager) } }
                 )
             }
             .padding(.horizontal, 18)
@@ -1852,7 +1882,7 @@ struct ChamsForgeTabView: View {
                         Task { await store.generate(module: .chams, options: opts, auth: authManager) }
                     },
                     onApply: { Task { await store.apply(module: .chams, auth: authManager) } },
-                    onRestore: { Task { await store.restore(module: .chams) } }
+                    onRestore: { Task { await store.restore(module: .chams, auth: authManager) } }
                 )
             }
             .padding(.horizontal, 18)
@@ -2258,7 +2288,7 @@ struct SkinForgeTabView: View {
                         Task { await store.generate(module: .skin, options: opts, auth: authManager) }
                     },
                     onApply: { Task { await store.apply(module: .skin, auth: authManager) } },
-                    onRestore: { Task { await store.restore(module: .skin) } }
+                    onRestore: { Task { await store.restore(module: .skin, auth: authManager) } }
                 )
             }
             .padding(.horizontal, 18)

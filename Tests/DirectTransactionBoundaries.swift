@@ -23,10 +23,16 @@ enum WorseQueryHelper {
     static func acquireAccess(for path: String) throws -> Int64 {
         fatalError("native access is not used by filesystem fixtures")
     }
+    static func acquireExactDirectoryAccess(for directoryPath: String, createDir: Bool = false) throws -> Int64 {
+        fatalError("native access is not used by filesystem fixtures")
+    }
 }
 enum HotdogHelper {
     static let isOSSupported = false
     static func acquireAccess(for path: String) throws -> Int64 {
+        fatalError("native access is not used by filesystem fixtures")
+    }
+    static func acquireExactDirectoryAccess(for directoryPath: String) throws -> Int64 {
         fatalError("native access is not used by filesystem fixtures")
     }
 }

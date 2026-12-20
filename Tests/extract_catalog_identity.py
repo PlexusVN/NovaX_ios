@@ -1,7 +1,7 @@
 """Compile the unchanged production catalog filename policy in an offline harness."""
 from pathlib import Path
 import sys
-from check_airlift_pairing_finish import extract_function
+from source_extract import extract_function
 
 root = Path(__file__).resolve().parents[1]
 source = (root/'ThreeOneOSFive/helpers/FeaturePatchService.swift').read_text(encoding='utf-8')

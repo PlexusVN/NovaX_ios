@@ -38,7 +38,7 @@ jobs:
             Tests/CertificatePinSelfCheck.swift -o "$RUNNER_TEMP/novax-pins-selfcheck"
           "$RUNNER_TEMP/novax-pins-selfcheck"
 
-      - name: Verify strict 3105, worse_query and AirLift OS/build routing
+      - name: Verify strict 3105 and worse_query OS/build routing
         run: |
           python3 Tests/extract_support_policy.py ThreeOneOSFive/helpers/KernelExploit.swift "$RUNNER_TEMP/SupportPolicy.swift"
           swiftc "$RUNNER_TEMP/SupportPolicy.swift" Tests/IOSCompatibilitySelfCheck.swift Tests/Upstream3105SupportPolicy.swift -o "$RUNNER_TEMP/novax-os-routes-selfcheck"
@@ -153,19 +153,6 @@ jobs:
             Tests/IntegritySelfCheck.swift -o "$RUNNER_TEMP/novax-integrity-selfcheck"
           "$RUNNER_TEMP/novax-integrity-selfcheck" Tests/Fixtures/integrity_release.json
 
-      - name: Cache iOS 16 native compilation
-        uses: actions/cache@v4
-        with:
-          path: build/airlift-ios16-target
-          key: ${{ runner.os }}-${{ runner.arch }}-airlift-ios16-xcode164-${{ hashFiles('patches/airlift-source.lock.json', 'patches/airlift-rsd-timeout-fallback.patch', 'ReleaseTools/build_airlift_compat.sh') }}
-
-      - name: Rebuild pinned AirliftFFI for iOS 16 and preserve iOS 27 engine
-        timeout-minutes: 35
-        run: bash ReleaseTools/build_airlift_compat.sh
-
-      - name: Verify AirLift pairing completion regression
-        run: python3 Tests/check_airlift_pairing_finish.py
-
       - name: Build App (Unsigned)
         run: |
           mkdir -p build
@@ -189,7 +176,6 @@ jobs:
           EXECUTABLE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP_NAME/Info.plist")
           test -x "$APP_NAME/$EXECUTABLE"
           python3 ReleaseTools/verify_native_compatibility.py --app "$APP_NAME" --max-ios 16.0
-          nm -gj "$APP_NAME/$EXECUTABLE" | grep -Fx "_ALGetGrappaToken"
           # Release uses hidden C visibility. These bridges are internal app
           # symbols, so include local symbols rather than requiring exports.
           nm -j "$APP_NAME/$EXECUTABLE" | grep -Fx "_NovaXUses3105ContainerAccess"
@@ -197,11 +183,8 @@ jobs:
           nm -j "$APP_NAME/$EXECUTABLE" | grep -Fx "_worse_query_release"
           nm -j "$APP_NAME/$EXECUTABLE" | grep -Fx "_worse_query_group_path"
           nm -j "$APP_NAME/$EXECUTABLE" | grep -Fx "_NovaXSignedApplicationGroups"
-          strings "$APP_NAME/$EXECUTABLE" | grep -F "RemoteXPC timed out after 6s"
-          strings "$APP_NAME/$EXECUTABLE" | grep -F "timeout fallback trying raw RPPairing"
-          strings "$APP_NAME/$EXECUTABLE" | grep -F "AirTraffic write timed out after 180s; operation cancelled"
           ! strings "$APP_NAME/$EXECUTABLE" | grep -F "proceeding with direct writeDirectory"
-          echo "[build] Found App Bundle: $APP_NAME with Grappa helper linked"
+          echo "[build] Found App Bundle: $APP_NAME"
           python3 ReleaseTools/macho_release.py "$APP_NAME/$EXECUTABLE" > "$RUNNER_TEMP/release-before.json"
           cp -R "$APP_NAME" "$RUNNER_TEMP/resign-check.app"
           codesign --force --sign - "$RUNNER_TEMP/resign-check.app"

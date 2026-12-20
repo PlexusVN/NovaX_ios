@@ -112,20 +112,9 @@ def archive_members(data):
         raise CompatibilityError('invalid ar alignment')
 
 
-REQUIRED_EXPORTS = {
-    '_al_log_init', '_al_string_free', '_al_pairing_run_host',
-    '_al_exploit_run', '_al_exploit_write_dir', '_al_find_app_container',
-    '_al_set_target_hosts', '_al_clear_target_hosts',
-}
-REQUIRED_MARKERS = (
-    b'RemoteXPC timed out after 6s', b'timeout fallback trying raw RPPairing',
-    b'AirTraffic write timed out after 180s; operation cancelled',
-)
-
-
 def check_archive(path, maximum=(16, 0, 0), platform=2, require_abi=True):
     data = Path(path).read_bytes()
-    versions, exports, failures = Counter(), set(), []
+    versions, failures = Counter(), []
     count = 0
     for name, body in archive_members(data):
         (actual_platform, minimum), symbols, _ = macho(body)
@@ -133,7 +122,6 @@ def check_archive(path, maximum=(16, 0, 0), platform=2, require_abi=True):
             raise CompatibilityError('archive member is not a relocatable object')
         count += 1
         versions[label(minimum)] += 1
-        exports.update(symbols)
         if actual_platform != platform or minimum > maximum:
             failures.append(f'{name}: platform={actual_platform}, iOS={label(minimum)}')
     if not count:
@@ -141,14 +129,6 @@ def check_archive(path, maximum=(16, 0, 0), platform=2, require_abi=True):
     if failures:
         raise CompatibilityError(f'{len(failures)} incompatible objects (limit iOS {label(maximum)}): '
                                  + '; '.join(failures[:3]))
-    if require_abi:
-        missing = REQUIRED_EXPORTS - exports
-        if missing:
-            raise CompatibilityError('missing AirLift ABI exports: ' + ', '.join(sorted(missing)))
-        if any(marker not in data for marker in REQUIRED_MARKERS):
-            raise CompatibilityError('missing existing iOS 27 AirLift safety/fallback patch')
-        if b'proceeding with direct writeDirectory' in data:
-            raise CompatibilityError('unsafe direct-write fallback is present')
     return {'objects': count, 'deployment_versions': dict(versions)}
 
 

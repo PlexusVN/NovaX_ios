@@ -12,7 +12,15 @@ final class ClientErrorReporter {
     ) {
         var cleanKey = key?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if cleanKey.isEmpty {
-            cleanKey = UserDefaults.standard.string(forKey: "saved_license_key") ?? ""
+            // AuthManager stores the active license in the device-only keychain.
+            // The UserDefaults value is kept only for migration, so it is empty
+            // on normal installs after the first successful login.
+            cleanKey = KeychainUtils.read(key: "novax_saved_license_key")?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        }
+        if cleanKey.isEmpty {
+            cleanKey = UserDefaults.standard.string(forKey: "saved_license_key")?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         }
         let cleanAction = action.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanMsg = message.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -11,7 +11,6 @@ struct ContainerScanProgressView: View {
     var preparationError: String?
     var onRetry: (() -> Void)?
     var onContinue: (() -> Void)?
-    var onAirLift: (() -> Void)?
     private var state: ContainerScanSnapshot { progress.snapshot }
 
     var body: some View {
@@ -85,10 +84,6 @@ struct ContainerScanProgressView: View {
                     }
                     .buttonStyle(.borderedProminent).tint(AppTheme.gamingBlue)
                     .frame(maxWidth: .infinity)
-                    if let onAirLift {
-                        Button("Thiết lập kết nối", action: onAirLift)
-                            .font(.subheadline)
-                    }
                 } else {
                 Button(state.phase == .scanning || isPreparing ? (progress.cancelPending ? "Đang dừng…" : "Dừng chuẩn bị") : "Đóng") {
                     if state.phase == .scanning { progress.requestCancellation() } else { progress.dismiss(); dismiss() }
@@ -279,15 +274,6 @@ struct IOS27PreparationView: View {
                 .font(.subheadline.weight(.medium))
                 .foregroundColor(AppTheme.gamingBlueBright)
 
-                if ExploitSupportPolicy.canFallbackToAirLift {
-                    Button("Chuyển sang AirLift (pairing file máy tính)") {
-                        ExploitSupportPolicy.prefersAirLiftFallback = true
-                        AirLiftPairingManager.shared.checkPairingStatus()
-                    }
-                    .font(.caption.weight(.medium))
-                    .foregroundColor(AppTheme.gamingTextSecondary)
-                    .padding(.top, 2)
-                }
             }
         }
     }

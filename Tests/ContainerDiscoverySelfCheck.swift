@@ -111,10 +111,16 @@ enum WorseQueryHelper {
     }
     static func releaseAccess(handle: Int64) { DiscoveryFixture.active.removeValue(forKey: handle) }
 }
-enum HotdogError: Error { case tokenDenied(String) }
+enum HotdogError: Error {
+    case carrierRequired
+    case serviceUnavailable(String)
+    case tokenDenied(String)
+}
 enum HotdogHelper {
     static let isOSSupported = false
     static let statusText = "fixture"
+    static let identityProblem: String? = nil
+    static let serviceRefused = false
     static func listDirectory(at path: String) -> [String]? { nil }
     static func acquireAccess(for path: String) throws -> Int64 { 0 }
     static func releaseAccess(handle: Int64) {}

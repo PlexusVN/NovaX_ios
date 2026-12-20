@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import subprocess
 import unittest
-from check_airlift_pairing_finish import extract_function
+from source_extract import extract_function
 from test_arbitrary_package_targets import swift_commands
 
 ROOT = Path(__file__).resolve().parents[1]

@@ -99,7 +99,7 @@ enum PatchProjectLibrary {
     static func exportRecovery(projectID: UUID, password: String) throws -> URL {
         let root = try backupRootURL()
         guard let receipt = PatchTransaction.latestReceipt(projectID: projectID, backupRoot: root) else {
-            throw PatchEngineStateError.airLiftNoBackup
+            throw PatchEngineStateError.restoreProviderUnavailable
         }
         try PatchTransaction.validateRecoveryBackup(receipt)
         var files: [String: Data] = [:]

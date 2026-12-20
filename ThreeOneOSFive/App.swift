@@ -10,13 +10,11 @@ struct ThreeOneOSFiveApp: App {
     @StateObject private var authManager = AuthManager()
     @StateObject private var featurePatchService = FeaturePatchService()
     @StateObject private var updateManager = UpdateManager.shared
-    @StateObject private var gatekeeper = AirLiftGatekeeperManager.shared
     @StateObject private var networkAccess = NetworkAccessGate.shared
     @StateObject private var deviceIntegrity = AppIntegrityRuntime.shared
     @StateObject private var containerScan = ContainerScanProgress.shared
     @StateObject private var ios27Preparation = IOS27ContainerPreparation.shared
     @AppStorage(AppLanguage.storageKey) private var languageCode = AppLanguage.vietnamese.rawValue
-    @AppStorage(ExploitSupportPolicy.preferAirLiftFallbackKey) private var preferAirLiftFallback = false
     @State private var showMainInterface = false
     @Environment(\.scenePhase) private var scenePhase
 
@@ -50,7 +48,6 @@ struct ThreeOneOSFiveApp: App {
     }
 
     private var requiresWorseQueryPreparation: Bool {
-        _ = preferAirLiftFallback
         return ExploitSupportPolicy.currentRequiresDirectPreparation
     }
 
@@ -64,17 +61,6 @@ struct ThreeOneOSFiveApp: App {
                         IOS27PreparationView(preparation: ios27Preparation, auth: authManager)
                             .id(authManager.authenticationRevision)
                             .zIndex(2)
-                    } else if authManager.authState == .verified && gatekeeper.requiresPairingForCurrentDevice && !gatekeeper.canBypassGatekeeper {
-                        IOS27PairingSetupView(auth: authManager) {
-                            withAnimation(.easeInOut(duration: 0.32)) {
-                                showMainInterface = true
-                            }
-                        }
-                        .environmentObject(appState)
-                        .environmentObject(authManager)
-                        .environmentObject(updateManager)
-                        .transition(.opacity.combined(with: .scale(scale: 1.01)))
-                        .zIndex(2)
                     } else if showMainInterface {
                         ContentView()
                             .environmentObject(appState)
@@ -156,11 +142,6 @@ struct ThreeOneOSFiveApp: App {
                 // any future API/apply work. Foreground always verifies again.
                 deviceIntegrity.setActive(phase == .active)
                 networkAccess.setActive(phase == .active)
-                if phase != .active && ExploitSupportPolicy.currentAccessProvider == .airLift {
-                    AirLiftTunnelManager.shared.cancelPendingChecks()
-                    AirLiftPairingManager.shared.cancelPendingChecks()
-                    AirTrafficProtocolClient.shared.cancelPendingChecks()
-                }
                 guard phase == .active else { return }
                 updateManager.checkForUpdate()
                 appState.detectSupport()
@@ -294,7 +275,7 @@ class AppState: ObservableObject {
 
     func checkDirectDirectoryAccessAsync() {
         // Probe only the selected 3105 route. Worse_query waits for its explicit
-        // preparation gate; AirLift waits for pairing and transport checks.
+        // preparation gate.
         guard ExploitSupportPolicy.currentAccessProvider == .legacy3105 else { return }
         #if targetEnvironment(simulator)
         DispatchQueue.main.async { self.hasDirectDirectoryAccess = true }
@@ -338,35 +319,53 @@ class AppState: ObservableObject {
         ExploitSupportPolicy.currentStorageMode != .unsupported
     }
 
-    var hasFullAccess: Bool { hasDirectDirectoryAccess && hasSandboxAccess && exploitStatus.isSuccess }
+    /// Full sandbox access is a stronger capability than a usable provider.
+    /// 3105 can still patch with kernel R/W when the sandbox probe is false.
+    var hasFullAccess: Bool { hasSandboxAccess && exploitStatus.isSuccess }
+
+    /// Provider-aware write capability. Scoped providers become usable after
+    /// their preparation gate; they do not claim a global sandbox escape.
+    var hasUsableWriteAccess: Bool {
+        switch ExploitSupportPolicy.currentEffectiveAccessProvider {
+        case .legacy3105:
+            return isSupported && (hasDirectDirectoryAccess || hasSandboxAccess || exploitStatus.isSuccess)
+        case .worseQuery, .hotdog:
+            return isSupported
+        case .unsupported:
+            return false
+        }
+    }
 
     var accessLevelDescription: String {
-        switch ExploitSupportPolicy.currentStorageMode {
-        case .direct:
-            return "Hỗ trợ · Ghi trực tiếp"
-        case .airLift:
-            switch ExploitSupportPolicy.currentPairingMode {
-            case .importedFile:
-                return "Hỗ trợ · AirLift · File pair máy tính"
-            case .onDeviceOrImportedFile:
-                return "Hỗ trợ · AirLift · Pair trên máy/file"
-            case .none, .unavailable:
-                return "Hỗ trợ · AirLift"
-            }
+        switch ExploitSupportPolicy.currentEffectiveAccessProvider {
+        case .legacy3105:
+            return "Hỗ trợ · 3105"
+        case .worseQuery:
+            return "Hỗ trợ · worse_query"
+        case .hotdog:
+            return "Hỗ trợ · hotd0g"
         case .unsupported:
             return "Không hỗ trợ"
         }
     }
 
+    private var appGroupProbeInFlight = false
+
     func detectSupport() {
         checkDirectDirectoryAccessAsync()
         let v = AppInfo.versionTuple
-        let supported = ExploitSupportPolicy.isSupported(
-            major: v.major,
-            minor: v.minor,
-            patch: v.patch,
-            build: AppInfo.osBuild
-        )
+        if v.major >= 26 && !WorseQueryHelper.isGroupProbeCompleted && !appGroupProbeInFlight {
+            appGroupProbeInFlight = true
+            WorseQueryHelper.probeActiveAppGroupInBackground { [weak self] in
+                guard let self else { return }
+                self.appGroupProbeInFlight = false
+                self.detectSupport()
+                self.objectWillChange.send()
+            }
+        }
+
+        let provider = ExploitSupportPolicy.currentEffectiveAccessProvider
+        let supported = provider != .unsupported
 #if targetEnvironment(simulator)
         if ProcessInfo.processInfo.arguments.contains("--simulate-access") {
             exploitStatus = .success(method: "Simulator preview")
@@ -375,12 +374,24 @@ class AppState: ObservableObject {
 
         let missingBuild = ExploitSupportPolicy.requiresBuildIdentification(
             major: v.major, minor: v.minor, patch: v.patch, build: AppInfo.osBuild)
+        let awaitingGroupProbeFor27 = v.major == 27 && (v.minor == 2 || v.minor == 3)
+            && !ExploitSupportPolicy.isWorseQueryPatchedBuild(AppInfo.osBuild)
+            && !WorseQueryHelper.isGroupProbeCompleted
+        if !supported && awaitingGroupProbeFor27 {
+            unsupportedMessage = nil
+            return
+        }
         unsupportedMessage = supported ? nil : (missingBuild
             ? "Chưa xác định được build iOS 27.0 để chọn cơ chế truy cập. Hãy mở lại NovaX rồi kiểm tra phiên bản hệ điều hành."
             : "iOS \(AppInfo.osVersion) (\(AppInfo.osBuild))")
         if let unsupportedMessage {
             exploitStatus = .unsupported(unsupportedMessage)
             return
+        }
+        if supported && !ExploitSupportPolicy.supportsKernelExploit(major: v.major, minor: v.minor, patch: v.patch) {
+            if case .unsupported = exploitStatus {
+                exploitStatus = .notStarted
+            }
         }
 
         let applicable = ExploitSupportPolicy.supportsKernelExploit(

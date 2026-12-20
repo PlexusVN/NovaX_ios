@@ -340,7 +340,6 @@ private struct PatchProjectDetailView: View {
     @State private var isWorking = false
     @State private var actionAlert: PatchStoreAlert?
     @State private var shareRequest: PatchShareRequest?
-    @StateObject private var storageCoordinator = StorageEngineCoordinator.shared
 
     private var item: PatchLibraryItem? {
         store.items.first(where: { $0.id == projectID })
@@ -348,10 +347,6 @@ private struct PatchProjectDetailView: View {
 
     private var receipt: PatchTransactionReceipt? {
         DevicePatchService.latestReceipt(projectID: projectID)
-    }
-
-    private var isAirLiftApplied: Bool {
-        storageCoordinator.isProjectAppliedThroughAirLift(projectID)
     }
 
     private var isWorkspaceProject: Bool {
@@ -482,7 +477,7 @@ private struct PatchProjectDetailView: View {
                     } label: {
                         actionLabel("patch.apply", systemImage: "checkmark.shield.fill")
                     }
-                    .disabled(isWorking || receipt != nil || isAirLiftApplied)
+                    .disabled(isWorking || receipt != nil)
 
                     if receipt != nil {
                         Button {
@@ -500,14 +495,6 @@ private struct PatchProjectDetailView: View {
                         .disabled(isWorking)
                     }
 
-                    if isAirLiftApplied {
-                        Label(
-                            "Đã áp dụng qua AirLift; chưa thể khôi phục vì engine không có API đọc file gốc.",
-                            systemImage: "checkmark.shield"
-                        )
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                    }
 
                     Button(action: prepareExport) {
                         actionLabel("patch.export", systemImage: "square.and.arrow.up")

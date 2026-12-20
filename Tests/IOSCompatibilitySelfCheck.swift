@@ -40,7 +40,7 @@ enum HotdogHelper { static let isOSSupported = false }
             precondition(Policy.requiresWorseQueryPreparation(major:27,minor:2,patch:0,build:build))
             precondition(Policy.supportsWorseQuery(major:27,minor:2,patch:0,build:build))
             precondition(Policy.accessProvider(major:27,minor:2,patch:0,build:build) == .worseQuery,
-                         "AirLift beta restriction leaked into worse_query routing")
+                         "unexpected worse_query routing result")
             precondition(Policy.storageMode(major:27,minor:2,patch:1,build:build) == .unsupported)
             precondition(Policy.storageMode(major:27,minor:3,patch:0,build:build) == .unsupported)
         }
@@ -67,9 +67,6 @@ enum HotdogHelper { static let isOSSupported = false }
                                     "permission probe changed engine for \(major).\(minor).\(patch) \(build)")
                             }
                         }
-                        if provider == .airLift {
-                            precondition((major == 18 || major == 26) && Policy.pairingMode(for:mode,major:major) == .importedFile)
-                        }
                         comparisons += 1
                     }
                 }
@@ -83,17 +80,17 @@ enum HotdogHelper { static let isOSSupported = false }
         }
         precondition(Policy.accessProvider(major:26,minor:6,patch:1,build:"") == .legacy3105)
         precondition(Policy.accessProvider(major:26,minor:6,patch:2,build:"") == .worseQuery)
-        precondition(Policy.accessProvider(major:26,minor:7,patch:3,build:"") == .airLift)
-        precondition(Policy.accessProvider(major:18,minor:7,patch:2,build:"") == .airLift)
+        precondition(Policy.accessProvider(major:26,minor:7,patch:3,build:"") == .unsupported)
+        precondition(Policy.accessProvider(major:18,minor:7,patch:2,build:"") == .unsupported)
         precondition(Policy.accessProvider(major:17,minor:8,patch:0,build:"") == .unsupported)
         print("[PASS] \(comparisons) OS/build comparisons against upstream 3105, fixed engine priority under all sandbox/App Group states")
         precondition(Policy.storageMode(major:26, minor:6, patch:1, build:"") == .direct)
         precondition(Policy.pairingMode(major:26, minor:6, patch:2, build:"") == .none)
         precondition(Policy.pairingMode(major:26, minor:7, patch:0, build:"") == .none)
         precondition(Policy.pairingMode(major:26, minor:7, patch:2, build:"") == .none)
-        precondition(Policy.pairingMode(major:26, minor:8, patch:0, build:"") == .importedFile)
+        precondition(Policy.pairingMode(major:26, minor:8, patch:0, build:"") == .unavailable)
         precondition(Policy.storageMode(major:18, minor:7, patch:1, build:"") == .direct)
-        precondition(Policy.pairingMode(major:18, minor:7, patch:2, build:"") == .importedFile)
-        print("[PASS] Strict 3105 / worse_query / imported-pairing AirLift routing, worse_query 27.2 is independent of the AirLift beta allowlist; 27.2.1+ blocked")
+        precondition(Policy.pairingMode(major:18, minor:7, patch:2, build:"") == .unavailable)
+        print("[PASS] Strict 3105 / worse_query routing; unsupported versions fail closed")
     }
 }

@@ -800,22 +800,16 @@ final class FeaturePatchService: ObservableObject {
             }
             try Task.checkCancellation()
             guard auth.authState == .verified, auth.authenticationRevision == authRevision else { throw FeaturePatchError.notAuthenticated }
-            let useAirLift = StorageEngineCoordinator.shared.isAirLiftActive
-            let roots: [String: URL]?
-            if useAirLift {
-                roots = nil
-            } else {
-                stage = .target
-                updatePatchOperation(.target)
-                // MainActor service calls hop back to MainActor even when the
-                // View used Task.detached. Discover before entering the commit.
-                roots = try await DevicePatchService.prepareContainers(bundleIDs: project.allBundleIdentifiers)
-                stage = .access
-                updatePatchOperation(.access)
-                try Task.checkCancellation()
-                guard auth.authState == .verified, auth.authenticationRevision == authRevision else {
-                    throw FeaturePatchError.notAuthenticated
-                }
+            stage = .target
+            updatePatchOperation(.target)
+            // MainActor service calls hop back to MainActor even when the
+            // View used Task.detached. Discover before entering the commit.
+            let roots = try await DevicePatchService.prepareContainers(bundleIDs: project.allBundleIdentifiers)
+            stage = .access
+            updatePatchOperation(.access)
+            try Task.checkCancellation()
+            guard auth.authState == .verified, auth.authenticationRevision == authRevision else {
+                throw FeaturePatchError.notAuthenticated
             }
             // Container discovery may be slow; acquire a fresh network lease
             // only after it completes, immediately before admitting writes.
@@ -830,30 +824,20 @@ final class FeaturePatchService: ObservableObject {
             // interruption cannot leave a journal that the OFF switch ignores.
             try catalogApplications.associateDurably(project.id, with: slug)
             try retainRecoveryDescriptor(patch, projectID: project.id)
-            if useAirLift {
-                try await StorageEngineCoordinator.shared.applyPatchProjectInOperation(project, operationID: operationID,
-                    validateAuthorization: {
-                        guard auth.authState == .verified, auth.authenticationRevision == authRevision else {
-                            throw FeaturePatchError.notAuthenticated
-                        }
-                    })
-            } else {
-                let receipt = DevicePatchService.latestReceipt(projectID: project.id)
-                if receipt != nil { catalogApplications.markRecoveryRequired(slug) }
-                let commitProject = project
-                try await DirectPatchExecutor.run(validation: {
-                    try NetworkAccessGate.shared.validateGeneration(networkGeneration)
-                    guard auth.authState == .verified, auth.authenticationRevision == authRevision else { throw FeaturePatchError.notAuthenticated }
-                }) {
-                    if let receipt {
-                        guard try DevicePatchService.inspectExistingApplication(receipt: receipt, project: commitProject, preparedContainers: roots) == .applied else {
-                            throw PatchRestoreError.recoveryRequired
-                        }
-                    } else {
-                        _ = try IntegrityCommitBarrier.withCommit { try DevicePatchService.apply(project: commitProject, preparedContainers: roots, allowOverlap: true) }
-                    }
-                }
+            let receipt = DevicePatchService.latestReceipt(projectID: project.id)
+            if receipt != nil { catalogApplications.markRecoveryRequired(slug) }
+            let commitProject = project
+            try await DirectPatchExecutor.run(validation: {
+                try NetworkAccessGate.shared.validateGeneration(networkGeneration)
                 guard auth.authState == .verified, auth.authenticationRevision == authRevision else { throw FeaturePatchError.notAuthenticated }
+            }) {
+                if let receipt {
+                    guard try DevicePatchService.inspectExistingApplication(receipt: receipt, project: commitProject, preparedContainers: roots) == .applied else {
+                        throw PatchRestoreError.recoveryRequired
+                    }
+                } else {
+                    _ = try IntegrityCommitBarrier.withCommit { try DevicePatchService.apply(project: commitProject, preparedContainers: roots, allowOverlap: true) }
+                }
             }
             guard auth.authState == .verified, auth.authenticationRevision == authRevision else { throw FeaturePatchError.notAuthenticated }
             catalogApplications.markApplied(slug)
@@ -959,12 +943,9 @@ final class FeaturePatchService: ObservableObject {
         let journalState = DevicePatchService.recordedApplicationState(projectID: validProjectID)
         try PatchEngineApplicationStore.requireDirectRestore(record: record, receiptID: receipt?.id,
             journal: journalState,
-            legacyAirLift: defaults.bool(forKey: "airlift.applied.\(validProjectID.uuidString)"))
-        // Provenance chooses the restore mechanism. The current provider still
-        // must be able to execute that mechanism; no raw fallback is permitted.
-        guard !StorageEngineCoordinator.shared.isAirLiftActive else {
-            throw PatchEngineStateError.restoreProviderUnavailable
-        }
+            legacyProvenance: PatchEngineApplicationStore.hasLegacyAppliedMarker(validProjectID))
+        // Historical remote-engine records remain recovery evidence only.
+        // requireDirectRestore above refuses to invent a direct backup for them.
         // Restoring a verified local backup does not fetch protected content.
         // Keep logout/license-change revocation, but allow recovery offline.
         try Task.checkCancellation()
@@ -1039,8 +1020,8 @@ final class FeaturePatchService: ObservableObject {
             let receipt = DevicePatchService.latestReceipt(projectID: item.id)
             try PatchEngineApplicationStore.requireDirectRestore(record: record, receiptID: receipt?.id,
                 journal: DevicePatchService.recordedApplicationState(projectID: item.id),
-                legacyAirLift: self.defaults.bool(forKey: "airlift.applied.\(item.id.uuidString)"))
-            guard !StorageEngineCoordinator.shared.isAirLiftActive, let receipt else {
+                legacyProvenance: PatchEngineApplicationStore.hasLegacyAppliedMarker(item.id))
+            guard let receipt else {
                 throw PatchEngineStateError.restoreProviderUnavailable
             }
             let roots = try await DevicePatchService.prepareContainers(receipt: receipt)
@@ -1120,7 +1101,7 @@ final class FeaturePatchService: ObservableObject {
                         return PatchEngineApplicationStore.reconcile(
                             record: try PatchEngineApplicationStore(backupRoot: root).read(id),
                             journal: PatchTransaction.latestRecordedApplicationState(projectID: id, backupRoot: root),
-                            legacyAirLift: defaults.bool(forKey: "airlift.applied.\(id.uuidString)"))
+                            legacyProvenance: PatchEngineApplicationStore.hasLegacyAppliedMarker(id))
                     } catch { return .recoveryRequired }
                 }
                 let binding: String
@@ -1715,25 +1696,16 @@ final class FeaturePatchService: ObservableObject {
             decoded = try PatchPackageCodec.decode(data, password: nil)
         }
 
-        if StorageEngineCoordinator.shared.isAirLiftActive {
-            try await StorageEngineCoordinator.shared.applyPatchProjectInOperation(decoded.project, operationID: operationID,
-                validateAuthorization: {
-                    guard auth.authState == .verified, auth.authenticationRevision == authRevision else {
-                        throw FeaturePatchError.notAuthenticated
-                    }
-                })
-        } else {
-            let revision = auth.authenticationRevision
-            let roots = try await DevicePatchService.prepareContainers(bundleIDs: decoded.project.allBundleIdentifiers)
-            let generation = try await NetworkAccessGate.shared.requireAllowed()
+        let revision = auth.authenticationRevision
+        let roots = try await DevicePatchService.prepareContainers(bundleIDs: decoded.project.allBundleIdentifiers)
+        let generation = try await NetworkAccessGate.shared.requireAllowed()
+        try NetworkAccessGate.shared.validateGeneration(generation)
+        guard auth.authState == .verified, auth.authenticationRevision == revision else { throw FeaturePatchError.notAuthenticated }
+        _ = try await DirectPatchExecutor.run(validation: {
             try NetworkAccessGate.shared.validateGeneration(generation)
             guard auth.authState == .verified, auth.authenticationRevision == revision else { throw FeaturePatchError.notAuthenticated }
-            _ = try await DirectPatchExecutor.run(validation: {
-                try NetworkAccessGate.shared.validateGeneration(generation)
-                guard auth.authState == .verified, auth.authenticationRevision == revision else { throw FeaturePatchError.notAuthenticated }
-            }) {
-                try IntegrityCommitBarrier.withCommit { try DevicePatchService.apply(project: decoded.project, preparedContainers: roots, allowOverlap: true) }
-            }
+        }) {
+            try IntegrityCommitBarrier.withCommit { try DevicePatchService.apply(project: decoded.project, preparedContainers: roots, allowOverlap: true) }
         }
         guard auth.authState == .verified, auth.authenticationRevision == authRevision else { throw FeaturePatchError.notAuthenticated }
         defaults.set(release.id, forKey: "native_patch_release_\(variant.rawValue)")
@@ -1762,16 +1734,6 @@ final class FeaturePatchService: ObservableObject {
         case .ffth: return "com.dts.freefireth"
         case .ffmax: return "com.dts.freefiremax"
         }
-    }
-
-    /// AirLift resolves the game container through the paired device service.
-    /// Do not require a local sandbox/container grant before invoking it.
-    private static func airLiftCodePatchDirectory(variant: GamePatchVariant) async throws -> URL {
-        let container = try await AirTrafficProtocolClient.shared.resolveAppContainer(
-            bundleID: codePatchBundleID(for: variant)
-        )
-        let directory = (container as NSString).appendingPathComponent(codePatchDirectoryPath)
-        return URL(fileURLWithPath: directory, isDirectory: true)
     }
 
     static func containsSensitiveCodePatchPath(in lowercasedText: String) -> Bool {
@@ -1807,7 +1769,7 @@ final class FeaturePatchService: ObservableObject {
     static func codePatchURL(variant: GamePatchVariant) -> URL? {
         let baseDir: String
         let bundleID = codePatchBundleID(for: variant)
-        // Ưu tiên container path từ ContainerStore (hỗ trợ cả AirLift và direct)
+        // Ưu tiên container path từ ContainerStore cho các provider trực tiếp.
         if let container = ContainerStore.resolveAppContainerPath(bundleID: bundleID, allowMetadataScan: false) {
             baseDir = container
         } else {
@@ -1916,12 +1878,8 @@ final class FeaturePatchService: ObservableObject {
         try await requireSecureControlNetwork()
 
         let effectiveProvider = ExploitSupportPolicy.currentEffectiveAccessProvider
-        let useAirLift = ExploitSupportPolicy.currentEffectiveStorageMode == .airLift
         let destinationDirectory: URL
-        if useAirLift {
-            patchStepMessage = "Đang xác định thư mục \(variant.shortTitle)..."
-            destinationDirectory = try await Self.airLiftCodePatchDirectory(variant: variant)
-        } else if effectiveProvider == .worseQuery || effectiveProvider == .hotdog {
+        if effectiveProvider == .worseQuery || effectiveProvider == .hotdog {
             if effectiveProvider == .worseQuery {
                 guard WorseQueryHelper.isAvailable else { throw WorseQueryError.appGroupUnavailable }
             }
@@ -1954,19 +1912,12 @@ final class FeaturePatchService: ObservableObject {
         try NetworkAccessGate.shared.validateGeneration(networkGeneration)
         guard auth.authState == .verified, auth.authenticationRevision == authRevision else { throw FeaturePatchError.notAuthenticated }
         patchStepMessage = kind == .mod ? "Đang ghi dữ liệu vào game..." : "Đang khôi phục dữ liệu gốc..."
-        do {
-            try await StorageEngineCoordinator.shared.writeFileInOperation(data: fileData, toPath: destination.path,
-                operationID: operationID, validateAuthorization: {
-                    guard auth.authState == .verified, auth.authenticationRevision == authRevision else {
-                        throw FeaturePatchError.notAuthenticated
-                    }
-                })
-        } catch let error as AirLiftError {
-            if error.requiresRePairing {
-                AirLiftGatekeeperManager.shared.triggerRePair(reason: error.localizedDescription)
-            }
-            throw NovaXControlError.message(error.localizedDescription)
-        }
+        try await StorageEngineCoordinator.shared.writeFileInOperation(data: fileData, toPath: destination.path,
+            operationID: operationID, validateAuthorization: {
+                guard auth.authState == .verified, auth.authenticationRevision == authRevision else {
+                    throw FeaturePatchError.notAuthenticated
+                }
+            })
         guard auth.authState == .verified, auth.authenticationRevision == authRevision else { throw FeaturePatchError.notAuthenticated }
         defaults.set(downloaded.fileName, forKey: "codepatch_file_name_\(variant.rawValue)")
         defaults.set(kind == .mod, forKey: "codepatch_mod_written_\(variant.rawValue)")
@@ -1989,14 +1940,11 @@ final class FeaturePatchService: ObservableObject {
 }
 
 enum PatchRestoreError: LocalizedError {
-    case airLiftRestoreUnsupported
     case missingReceipt
     case recoveryRequired
     case disabledPendingRestore
     var errorDescription: String? {
         switch self {
-        case .airLiftRestoreUnsupported:
-            return "Chưa thể khôi phục file gốc qua AirLift. Chức năng vẫn được đánh dấu đang bật. Để trở về bản gốc, hãy cài lại game hoặc dùng bản khôi phục chính thức phù hợp."
         case .missingReceipt:
             return "Không tìm thấy bản sao lưu để khôi phục. Trạng thái đang bật được giữ nguyên; hãy kiểm tra dữ liệu hoặc liên hệ hỗ trợ."
         case .recoveryRequired:

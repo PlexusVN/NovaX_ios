@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
-from check_airlift_pairing_finish import extract_function
+from source_extract import extract_function
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -45,14 +45,10 @@ class EngineTransactions(unittest.TestCase):
         coordinator = (ROOT / 'ThreeOneOSFive/helpers/StorageEngineCoordinator.swift').read_text(encoding='utf-8')
         source += '\n@MainActor final class StorageEngineCoordinator {\n'
         source += '''
-let objectWillChange=FixturePublisher()
-let isAirTrafficEngineLinked=true
 static let shared=StorageEngineCoordinator()
-var isAirLiftActive:Bool { ExploitSupportPolicy.currentStorageMode == .airLift }
 func applicationStore() throws -> PatchEngineApplicationStore { Fixture.store }
 '''
-        for signature in ['private func airLiftAppliedKey(', 'func isProjectAppliedThroughAirLift(',
-                          'func projectApplicationState(', 'func applyPatchProject(', 'func applyPatchProjectInOperation(']:
+        for signature in ['func projectApplicationState(', 'func applyPatchProject(', 'func applyPatchProjectInOperation(']:
             source += extract_function(coordinator, signature) + '\n'
         source += '}\n'
         feature = (ROOT / 'ThreeOneOSFive/helpers/FeaturePatchService.swift').read_text(encoding='utf-8')

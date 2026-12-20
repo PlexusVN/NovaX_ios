@@ -1,7 +1,5 @@
 """Offline Mach-O fixtures + production build/timeout wiring. Not a device test."""
 from pathlib import Path
-import hashlib
-import json
 import plistlib
 import struct
 import sys
@@ -10,8 +8,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'ReleaseTools'))
-from verify_native_compatibility import (CompatibilityError, REQUIRED_EXPORTS,
-    REQUIRED_MARKERS, archive_members, check_app, check_archive, macho, version)
+from verify_native_compatibility import (CompatibilityError, archive_members, check_app, check_archive, macho, version)
 
 
 def object_file(minimum=16, platform=2, symbols=(), legacy=False, filetype=1):
@@ -61,16 +58,6 @@ class NativeCompatibilityTests(unittest.TestCase):
         with self.assertRaisesRegex(CompatibilityError, 'incompatible objects'):
             self.check(object_file(platform=7), platform=2)
 
-    def test_all_required_existing_abi_and_markers_are_checked(self):
-        obj = object_file(symbols=tuple((name, 0xf, 0) for name in REQUIRED_EXPORTS))
-        self.check(obj + b'\n'.join(REQUIRED_MARKERS), require_abi=True)
-        with self.assertRaisesRegex(CompatibilityError, 'missing AirLift ABI'):
-            self.check(object_file(), require_abi=True)
-        with self.assertRaisesRegex(CompatibilityError, 'safety/fallback patch'):
-            self.check(obj, require_abi=True)
-        with self.assertRaisesRegex(CompatibilityError, 'unsafe direct-write'):
-            self.check(obj + b'\n'.join(REQUIRED_MARKERS) + b'proceeding with direct writeDirectory', require_abi=True)
-
     def test_malformed_archive_and_macho_fail_closed(self):
         for data in [b'', b'!<arch>\nbroken', archive(b'not Mach-O'), archive(object_file()[:35])]:
             self.path.write_bytes(data)
@@ -112,30 +99,14 @@ class NativeCompatibilityTests(unittest.TestCase):
 
 
 class BuildWiringTests(unittest.TestCase):
-    def test_rebuild_uses_the_reviewed_source_compiler_lockfile_patch_and_header(self):
-        lock = json.loads((ROOT / 'patches/airlift-source.lock.json').read_text(encoding='utf-8'))
-        self.assertEqual(lock['revision'], '40640c4d827aeab8d798285b57d24fcf6be070d0')
-        self.assertEqual(lock['rust_toolchain'], '1.98.1')
-        self.assertEqual(lock['deployment_target'], '16.0')
-        for path, expected in [(ROOT / lock['patch'], lock['patch_sha256']),
-                (ROOT / 'Frameworks/AirliftFFI.xcframework/ios-arm64/Headers/airlift.h', lock['header_sha256'])]:
-            self.assertEqual(hashlib.sha256(path.read_bytes().replace(b'\r\n', b'\n')).hexdigest(), expected)
-        script = (ROOT / 'ReleaseTools/build_airlift_compat.sh').read_text(encoding='utf-8')
-        for term in ['IPHONEOS_DEPLOYMENT_TARGET="$MIN_IOS"', '--locked',
-                     '-miphoneos-version-min=$MIN_IOS', '-mios-simulator-version-min=$MIN_IOS',
-                     'patched_exploit_sha256', '--platform simulator']:
-            self.assertIn(term, script)
-        self.assertNotIn('build-ios.sh', script)
-        self.assertLess(script.index('--archive "$SIM"'), script.index('cp "$DEVICE"'))
-
-    def test_ci_and_xcode_reject_wrong_native_target_before_distribution(self):
+    def test_ci_and_xcode_keep_generic_native_target_guard(self):
         flow = (ROOT / '.github/workflows/build.yml').read_text(encoding='utf-8')
-        self.assertLess(flow.index('bash ReleaseTools/build_airlift_compat.sh'), flow.index('- name: Build App'))
+        self.assertNotIn('build_airlift_compat.sh', flow)
+        self.assertNotIn('AirliftFFI', flow)
         self.assertLess(flow.index('--app "$APP_NAME" --max-ios 16.0'), flow.index('- name: Package IPA'))
         project = (ROOT / 'ThreeOneOSFive.xcodeproj/project.pbxproj').read_text(encoding='utf-8')
-        phases = project.split('buildPhases = (')[1].split(');')[0]
-        self.assertLess(phases.index('Verify Native iOS Compatibility'), phases.index('Sources'))
-        self.assertIn('--max-ios 16.0', project)
+        self.assertNotIn('AirliftFFI', project)
+        self.assertNotIn('Verify Native iOS Compatibility', project)
 
     def test_private_symbol_is_guarded_before_native_work_starts(self):
         source = (ROOT / 'ThreeOneOSFive/kexploit/kexploit_opa334.m').read_text(encoding='utf-8')
@@ -143,19 +114,6 @@ class BuildWiringTests(unittest.TestCase):
         entry = source.split('int kexploit_opa334(void) {')[1]
         self.assertLess(entry.index('IOSurfacePrefetchPages == NULL'), entry.index('g_inExploitPhase = 1'))
         self.assertIn('return -ENOSYS', entry.split('g_inExploitPhase = 1')[0])
-
-    def test_airlift_deadline_cannot_unlock_live_or_newer_work(self):
-        source = (ROOT / 'ThreeOneOSFive/helpers/AirTrafficProtocolClient.swift').read_text(encoding='utf-8')
-        timer = source.split('DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout) {')[1]
-        timer = timer.split('private nonisolated static func')[0]
-        self.assertNotIn('ffiWorkState.end()', timer)
-        self.assertEqual(source.count('self.ffiWorkState.end()'), 1)
-        self.assertIn('NovaX.AirLift.FindContainer", timeout: 135', source)
-        self.assertIn('NovaX.AirLift.Write", timeout: 195', source)
-        self.assertIn('NovaX.AirLift.Canary", timeout: 195', source)
-        write = source.split('private func writeDirectory(')[1].split('private func runBlocking')[0]
-        self.assertIn('al_exploit_write_dir(', write)
-        self.assertIn('IntegrityCommitBarrier.withCommit', write)
 
 
 if __name__ == '__main__': unittest.main()

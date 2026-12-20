@@ -70,7 +70,6 @@ release-registry.json
 !/Tests/ProtectedLeaseSelfCheck.swift
 !/Tests/LicenseVerificationSelfCheck.swift
 !/Tests/test_license_verification_wiring.py
-!/Tests/check_airlift_pairing_finish.py
 !/Tests/DeviceRecoverySelfCheck.swift
 !/Tests/ProtectedRecoverySelfCheck.swift
 !/Tests/ProtectedRecoveryFlowSelfCheck.swift
@@ -93,11 +92,10 @@ release-registry.json
 !/Tests/ProtectedIdentityResumeSelfCheck.swift
 !/Tests/test_engine_policy.py
 !/Tests/EnginePolicySelfCheck.swift
-!/Tests/test_airlift_isolation.py
-!/Tests/AirLiftIsolationSelfCheck.swift
 !/Tests/test_engine_transactions.py
 !/Tests/EngineTransactionSelfCheck.swift
 !/Tests/Fixtures/EngineTransactionHarness.swift
 !/Tests/DirectTransactionProvenanceSelfCheck.swift
+!/Tests/source_extract.py
 !/Tests/test_wq_identity_evidence.py
 !/Tests/ContainerIdentityEvidenceSelfCheck.swift

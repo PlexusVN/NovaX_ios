@@ -87,11 +87,10 @@ class SecurityFlowWiringTests(unittest.TestCase):
         self.assertIn('enrolled["public_key_fingerprint"]', recovery)
         self.assertIn('enrolled["license_binding"]', recovery)
 
-    def test_airlift_cannot_claim_a_restore_without_writing_originals(self):
+    def test_direct_restore_requires_durable_record(self):
         text = source('helpers/FeaturePatchService.swift')
         branch = text.split('private func restorePatchInOperation(')[1].split('func isPatchApplied(')[0]
         self.assertIn('PatchEngineApplicationStore.requireDirectRestore', branch)
-        self.assertIn('throw PatchEngineStateError.restoreProviderUnavailable', branch)
         self.assertLess(branch.index('requireDirectRestore'), branch.index('DevicePatchService.restore'))
         self.assertLess(branch.index('DevicePatchService.restore'), branch.index('catalogApplications.clear'))
 

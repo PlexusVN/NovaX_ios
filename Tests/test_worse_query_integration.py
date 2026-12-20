@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from check_airlift_pairing_finish import extract_function
+from source_extract import extract_function
 
 ROOT = Path(__file__).resolve().parents[1]
 HELPERS = ROOT / 'ThreeOneOSFive/helpers'
@@ -34,7 +34,7 @@ class IntegrationContracts(unittest.TestCase):
         self.assertIn('defer { handles.reversed().forEach { sandbox_extension_release_handle($0) } }', body)
         self.assertLess(body.index('acquireAccess(for: path)'), body.index('try operation(roots)'))
         coordinator = (HELPERS / 'StorageEngineCoordinator.swift').read_text(encoding='utf-8')
-        direct = coordinator.split('func applyPatchProject(')[1].split('guard isAirLiftActive')[0]
+        direct = coordinator.split('func applyPatchProject(')[1]
         self.assertIn('DevicePatchService.apply(project: project, preparedContainers: roots)', direct)
         self.assertNotIn('UserDefaults.standard.set(true', direct)
 
@@ -48,17 +48,6 @@ class IntegrationContracts(unittest.TestCase):
         self.assertIn('@finally', native)
         self.assertIn('resources.free_query(resources.query)', native)
         self.assertIn('if (resources.changed_caches) clean_symlink(group)', native)
-
-    def test_missing_group_and_no_vpn_do_not_reach_native_timeout(self):
-        client = (HELPERS / 'AirTrafficProtocolClient.swift').read_text(encoding='utf-8')
-        guard = client.split('private func verifyTransportAndPairing()')[1].split('private func activePairingPath()')[0]
-        self.assertIn('try requireSelectedProvider()', guard)
-        provider_guard = client.split('private func requireSelectedProvider()')[1].split('private func verifyTransportAndPairing()')[0]
-        self.assertIn('currentAccessProvider == .airLift', provider_guard)
-        tunnel = (HELPERS / 'AirLiftTunnelManager.swift').read_text(encoding='utf-8')
-        self.assertNotIn('hasAnyTunnelInterface()', tunnel)
-        self.assertIn('guard Self.hasTunnelRoute(to: host) else { continue }', tunnel)
-        self.assertNotIn('else if rsdProbe.reachable', tunnel)
 
     def test_discovery_has_no_artificial_inode_cutoff_or_parent_application_grant(self):
         helper = (HELPERS / 'WorseQueryHelper.swift').read_text(encoding='utf-8')

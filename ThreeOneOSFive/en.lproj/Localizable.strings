@@ -57,14 +57,14 @@
 "dashboard.device_name" = "Device name";
 "dashboard.hardware_model" = "Hardware model";
 "dashboard.access_footer" = "Access is reported as successful only after the system file opens for reading and writing.";
-"dashboard.unsupported_footer" = "iOS %@ (%@) is outside the supported range. Direct: iOS 16.0–18.7.1 and iOS 26.0–26.6.1. AirLift + computer pairing file: iOS 18.7.2–18.8.x and iOS 26.6.2+ (including 26.7). Compatible iOS 27 builds through 27.2 beta 2 can pair on-device or import a file.";
+"dashboard.unsupported_footer" = "iOS %@ (%@) is outside the supported range. Direct: iOS 16.0–18.7.1 and iOS 26.0–26.6.1. hotd0g fallback: verified iOS 17.8–18.x, 26.7.3 and patched iOS 27.3 builds.";
 "dashboard.app_browser" = "App Data Browser";
 "dashboard.browser" = "File Browser";
 "dashboard.open_browser" = "Open File Browser";
 "dashboard.browser_footer" = "Browse and read data from every app and system container on this device.";
 "dashboard.device_actions_warning" = "Save pending changes before restarting the device.";
 "dashboard.unsupported_device" = "Unsupported Device";
-"dashboard.unsupported_message" = "iOS %@ is not supported for file writes.\n\nDirect: iOS 16.0–18.7.1 and iOS 26.0–26.6.1.\nAirLift + computer pairing file: iOS 18.7.2–18.8.x and iOS 26.6.2+ (including 26.7).\nAirLift + on-device pairing/file import: compatible iOS 27 builds through 27.2 beta 2.\niOS 27.2 beta 3 and newer are patched.";
+"dashboard.unsupported_message" = "iOS %@ is not supported for file writes.\n\nDirect file writes are supported on iOS 16.0–18.7.1 and iOS 26.0–26.6.1.\nWorse_query is supported on iOS 26.6.2–26.7.2 and compatible iOS 27 builds through 27.2.\nhotd0g fallback is verified on iOS 17.8–18.x, iOS 26.7.3 and patched iOS 27.3 builds.\nThis device or build is outside the supported range.";
 "dashboard.installation" = "Installation";
 "dashboard.kernel_status" = "Kernel status";
 "dashboard.kernel_running" = "Activating…";
@@ -264,7 +264,7 @@
 "settings.beta_build" = "Beta %lld · %@";
 "settings.developer_beta_build" = "Developer Beta %lld · %@";
 "settings.developer_public_beta_build" = "Developer Beta %lld / Public Beta %lld · %@";
-"settings.supported_range_summary" = "Direct: iOS 16.0–18.7.1 and iOS 26.0–26.6.1. AirLift + computer pairing file: iOS 18.7.2–18.8.x and iOS 26.6.2+ (including 26.7). Compatible iOS 27 builds through 27.2 beta 2 can pair on-device.";
+"settings.supported_range_summary" = "Direct: iOS 16.0–18.7.1 and iOS 26.0–26.6.1. Worse_query: iOS 26.6.2–26.7.2 and compatible iOS 27 builds through 27.2. hotd0g fallback: verified iOS 17.8–18.x, 26.7.3 and patched iOS 27.3 builds.";
 
 "kernel.section_title" = "Kernel Exploit";
 "kernel.run_exploit" = "Run Kernel Exploit";
@@ -274,7 +274,7 @@
 "kernel.footer_warning" = "In-memory only (not persistent). If it fails, relaunch the app before trying again.";
 "kernel.auto_run" = "Auto-run on launch";
 "kernel.failed_requires_relaunch" = "Relaunch the app before retrying.";
-"settings.supported_versions_footer" = "iOS 18.7.2–18.8.x and iOS 26.6.2 or newer (including iOS 26.7) use AirLift with a computer-generated pairing file. Supported iOS 27 builds can pair on-device or import a file. iOS 27.2 beta 3 and newer are patched.";
+"settings.supported_versions_footer" = "Builds outside the direct, worse_query and verified hotd0g ranges are unsupported.";
 "settings.sandbox_token" = "Sandbox Token";
 "settings.generate_token" = "Generate Token";
 "settings.token_footer" = "Available after exploit access succeeds.";

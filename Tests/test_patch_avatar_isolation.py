@@ -1,6 +1,6 @@
 import unittest
 from pathlib import Path
-from check_airlift_pairing_finish import extract_function
+from source_extract import extract_function
 
 ROOT = Path(__file__).resolve().parents[1]
 SERVICE = ROOT / 'ThreeOneOSFive/helpers/FeaturePatchService.swift'

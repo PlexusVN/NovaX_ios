@@ -62,7 +62,7 @@ enum AppTheme {
     static let consoleBackground: Color = paperMuted
 
     /// Legacy colors kept for backward compatibility with existing helpers
-    /// (AirLiftSettingsSection, PatchProjectEditorView, v.v.).
+    /// (PatchProjectEditorView, v.v.).
     /// Sử dụng `.ink` thay vì các giá trị này cho code mới.
     static let accent = ink
     static let accentLight = ink
@@ -364,7 +364,7 @@ struct PrimaryButtonStyle: ButtonStyle {
 }
 
 /// Legacy button styles preserved for backward compatibility
-/// (AirLiftSettingsSection, PatchProjectEditorView, FilesTabControls v.v.)
+/// (PatchProjectEditorView, FilesTabControls v.v.)
 /// Phiên bản đơn sắc trắng-đen theo design 2026.
 struct PremiumButtonStyle: ButtonStyle {
     var color: Color = AppTheme.ink

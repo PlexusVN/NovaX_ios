@@ -57,14 +57,14 @@
 "dashboard.device_name" = "Tên thiết bị";
 "dashboard.hardware_model" = "Model phần cứng";
 "dashboard.access_footer" = "App chỉ báo thành công sau khi tệp hệ thống thực sự mở được ở chế độ đọc và ghi.";
-"dashboard.unsupported_footer" = "iOS %@ (%@) nằm ngoài phạm vi hỗ trợ. Ghi trực tiếp: iOS 16.0–18.7.1 và iOS 26.0–26.6.1. AirLift + file pair máy tính: iOS 18.7.2–18.8.x và iOS 26.6.2+ (gồm 26.7). Các build iOS 27 còn tương thích đến 27.2 beta 2 có thể pair trên máy hoặc nhập file.";
+"dashboard.unsupported_footer" = "iOS %@ (%@) nằm ngoài phạm vi hỗ trợ. Ghi trực tiếp: iOS 16.0–18.7.1 và iOS 26.0–26.6.1. Fallback hotd0g: iOS 17.8–18.x, 26.7.3 và các build iOS 27.3 đã được xác minh.";
 "dashboard.app_browser" = "Duyệt dữ liệu ứng dụng";
 "dashboard.browser" = "Trình duyệt file";
 "dashboard.open_browser" = "Mở trình duyệt file";
 "dashboard.browser_footer" = "Duyệt và đọc dữ liệu từ mọi ứng dụng và system container trên thiết bị.";
 "dashboard.device_actions_warning" = "Hãy lưu thay đổi trước khi khởi động lại thiết bị.";
 "dashboard.unsupported_device" = "Thiết bị không được hỗ trợ";
-"dashboard.unsupported_message" = "iOS %@ không được hỗ trợ ghi file.\n\nGhi trực tiếp: iOS 16.0–18.7.1 và iOS 26.0–26.6.1.\nAirLift + file pair máy tính: iOS 18.7.2–18.8.x và iOS 26.6.2+ (gồm 26.7).\nAirLift + pair trên máy/file: các build iOS 27 còn tương thích đến 27.2 beta 2.\niOS 27.2 beta 3 trở lên đã bị vá.";
+"dashboard.unsupported_message" = "iOS %@ không được hỗ trợ ghi file.\n\nGhi trực tiếp: iOS 16.0–18.7.1 và iOS 26.0–26.6.1.\nWorse_query: iOS 26.6.2–26.7.2 và các build iOS 27 còn tương thích đến 27.2.\nFallback hotd0g: iOS 17.8–18.x, iOS 26.7.3 và các build iOS 27.3 đã được xác minh.\nThiết bị hoặc build này nằm ngoài phạm vi hỗ trợ.";
 "dashboard.installation" = "Cài đặt ứng dụng";
 "dashboard.kernel_status" = "Trạng thái kernel";
 "dashboard.kernel_running" = "Đang kích hoạt…";
@@ -264,7 +264,7 @@
 "settings.beta_build" = "Beta %lld · %@";
 "settings.developer_beta_build" = "Developer Beta %lld · %@";
 "settings.developer_public_beta_build" = "Developer Beta %lld / Public Beta %lld · %@";
-"settings.supported_range_summary" = "Ghi trực tiếp: iOS 16.0–18.7.1 và iOS 26.0–26.6.1. AirLift + file pair máy tính: iOS 18.7.2–18.8.x và iOS 26.6.2+ (gồm 26.7). iOS 27 còn tương thích đến 27.2 beta 2 có thể Pair trên máy.";
+"settings.supported_range_summary" = "Ghi trực tiếp: iOS 16.0–18.7.1 và iOS 26.0–26.6.1. Worse_query: iOS 26.6.2–26.7.2 và các build iOS 27 còn tương thích đến 27.2. Fallback hotd0g: iOS 17.8–18.x, 26.7.3 và các build iOS 27.3 đã được xác minh.";
 
 "kernel.section_title" = "Kernel Exploit";
 "kernel.run_exploit" = "Chạy Kernel Exploit";
@@ -274,7 +274,7 @@
 "kernel.footer_warning" = "Chỉ chạy trong RAM (không tồn tại sau reboot). Nếu thất bại, hãy mở lại app rồi thử lại.";
 "kernel.auto_run" = "Tự chạy khi mở app";
 "kernel.failed_requires_relaunch" = "Mở lại app trước khi thử lại.";
-"settings.supported_versions_footer" = "iOS 18.7.2–18.8.x và iOS 26.6.2 trở lên (bao gồm iOS 26.7) dùng AirLift với pairing file tạo từ máy tính. Các build iOS 27 còn hỗ trợ có thể Pair trên máy hoặc nhập file. iOS 27.2 beta 3 trở lên đã bị vá.";
+"settings.supported_versions_footer" = "Các build ngoài phạm vi trực tiếp, worse_query và hotd0g đã xác minh không được hỗ trợ.";
 "settings.sandbox_token" = "Token sandbox";
 "settings.generate_token" = "Tạo token";
 "settings.token_footer" = "Khả dụng sau khi exploit cấp quyền thành công.";

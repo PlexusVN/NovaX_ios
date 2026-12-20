@@ -92,34 +92,19 @@ final class PatchAuthorizationLease: @unchecked Sendable {
 let requirePatchTaskActive: @MainActor @Sendable () throws -> Void = { try Task.checkCancellation() }
 
 // BEGIN PATCH ENGINE PROVENANCE — Foundation-only state and persistence.
-enum PatchWriteEngine: String, Codable { case legacy3105, worseQuery, airLift }
+enum PatchWriteEngine: String, Codable { case legacy3105, worseQuery, hotdog, legacy }
 enum PatchEnginePhase: String, Codable { case writing, applied, recoveryRequired, restored }
-enum PatchBaseline: String, Codable { case capturedPriorState, unavailable, legacyUnknown }
+enum PatchBaseline: String, Codable { case capturedPriorState, legacyUnknown }
 enum PatchEngineStateError: LocalizedError {
-    case recoveryRequired, legacyAmbiguous, legacyTargetsUnknown, invalidRecord, airLiftNoBackup, unsupportedAirLiftDirectory, operationNotHeld, restoreProviderUnavailable, originalBackupUnavailable
+    case recoveryRequired, invalidRecord, operationNotHeld, restoreProviderUnavailable, originalBackupUnavailable
     var errorDescription: String? {
         switch self {
         case .originalBackupUnavailable: return "File hiện tại đã trùng dữ liệu chức năng nhưng không còn bản sao lưu trước đó. Hãy nhập bản sao lưu đã xuất hoặc khôi phục dữ liệu gốc đúng phiên bản game trước khi bật lại."
         case .recoveryRequired: return "Giao dịch trước chưa được khôi phục. Giữ nguyên bản sao lưu và xử lý trạng thái cũ trước khi ghi tiếp."
-        case .legacyAmbiguous: return "Có cả lịch sử AirLift và bản sao lưu trực tiếp cũ, chưa xác định được bản sao lưu được tạo trước hay sau AirLift. NovaX giữ nguyên dữ liệu để tránh khôi phục nhầm file đã sửa."
-        case .legacyTargetsUnknown: return "Lịch sử AirLift cũ thiếu thông tin ứng dụng/đường dẫn; cần xác minh hoặc khôi phục bản gốc chính thức trước khi ghi tiếp. NovaX giữ nguyên lịch sử và bản sao lưu."
         case .invalidRecord: return "Thông tin giao dịch không còn hợp lệ. Bản sao lưu và lịch sử được giữ nguyên để kiểm tra."
-        case .airLiftNoBackup: return "Lần ghi này dùng AirLift và không có bản sao lưu file trước khi ghi. Cần bản gốc chính thức đúng phiên bản; NovaX chưa thể xác nhận đã khôi phục."
-        case .unsupportedAirLiftDirectory: return "Gói yêu cầu tạo thư mục rỗng mà AirLift chưa hỗ trợ. Chưa có dữ liệu nào được ghi."
         case .operationNotHeld: return "Thao tác ghi chưa giữ phiên giao dịch độc quyền."
-        case .restoreProviderUnavailable: return "Bản sao lưu trực tiếp được giữ nguyên, nhưng cơ chế truy cập của phiên bản iOS này chưa hỗ trợ khôi phục giao dịch đó."
+        case .restoreProviderUnavailable: return "Giao dịch cũ chưa có bằng chứng bản sao lưu trực tiếp đủ để khôi phục an toàn. NovaX giữ nguyên dữ liệu và yêu cầu khôi phục bản gốc chính thức trước khi ghi tiếp."
         }
-    }
-}
-
-enum AirLiftPatchCapabilities {
-    static func validate(_ project: PatchProject) throws {
-        guard !project.rules.isEmpty else { throw PatchEngineStateError.unsupportedAirLiftDirectory }
-        // Parent directories of payload files are created by the write path.
-        // An independent/empty directory has no corresponding AirTraffic write.
-        guard project.directories.allSatisfy({ directory in
-            project.rules.contains { $0.bundleID == directory.bundleID && $0.relativePath.hasPrefix(directory.relativePath + "/") }
-        }) else { throw PatchEngineStateError.unsupportedAirLiftDirectory }
     }
 }
 
@@ -135,6 +120,10 @@ struct PatchEngineApplicationRecord: Codable, Equatable {
     var completedBatches: Int
     let totalBatches: Int
 
+    private enum CodingKeys: String, CodingKey {
+        case schema, projectID, operationID, engine, baseline, targetKeys, journalID, phase, completedBatches, totalBatches
+    }
+
     init(projectID: UUID, operationID: UUID = UUID(), engine: PatchWriteEngine,
          baseline: PatchBaseline, targetKeys: [String], journalID: UUID? = nil,
          phase: PatchEnginePhase = .writing, totalBatches: Int = 0) {
@@ -142,6 +131,39 @@ struct PatchEngineApplicationRecord: Codable, Equatable {
         self.engine = engine; self.baseline = baseline; self.targetKeys = targetKeys.sorted()
         self.journalID = journalID; self.phase = phase; completedBatches = 0; self.totalBatches = totalBatches
     }
+
+    /// Decode records written before AirLift was removed. They are converted
+    /// to a generic legacy provenance record so the app can show recovery
+    /// state without loading the removed runtime or trusting its baseline.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        schema = try c.decode(Int.self, forKey: .schema)
+        projectID = try c.decode(UUID.self, forKey: .projectID)
+        operationID = try c.decode(UUID.self, forKey: .operationID)
+        let engineRaw = try c.decode(String.self, forKey: .engine)
+        if engineRaw.lowercased() == "airlift" {
+            engine = .legacy
+        } else if let value = PatchWriteEngine(rawValue: engineRaw) {
+            engine = value
+        } else {
+            throw PatchEngineStateError.invalidRecord
+        }
+        let baselineRaw = try c.decode(String.self, forKey: .baseline)
+        if baselineRaw == "unavailable" || baselineRaw == "legacyUnknown" {
+            baseline = .legacyUnknown
+        } else if let value = PatchBaseline(rawValue: baselineRaw) {
+            baseline = value
+        } else {
+            throw PatchEngineStateError.invalidRecord
+        }
+        targetKeys = try c.decode([String].self, forKey: .targetKeys)
+        journalID = try c.decodeIfPresent(UUID.self, forKey: .journalID)
+        phase = try c.decode(PatchEnginePhase.self, forKey: .phase)
+        completedBatches = try c.decodeIfPresent(Int.self, forKey: .completedBatches) ?? 0
+        totalBatches = try c.decodeIfPresent(Int.self, forKey: .totalBatches) ?? 0
+    }
+
+    var isLegacyProvenance: Bool { engine == .legacy || baseline == .legacyUnknown }
     var applicationState: PatchApplicationState {
         switch phase {
         case .writing, .recoveryRequired: return .recoveryRequired
@@ -153,7 +175,8 @@ struct PatchEngineApplicationRecord: Codable, Equatable {
         guard schema == 1, completedBatches >= 0, totalBatches >= completedBatches,
               !targetKeys.isEmpty, targetKeys == Array(Set(targetKeys)).sorted(),
               targetKeys.allSatisfy({ !$0.isEmpty && $0.contains("\0") }),
-              (engine == .airLift ? baseline == .unavailable && journalID == nil : baseline != .unavailable && journalID != nil) else {
+              ((baseline == .capturedPriorState && journalID != nil && engine != .legacy) ||
+               (baseline == .legacyUnknown && engine == .legacy)) else {
             throw PatchEngineStateError.invalidRecord
         }
     }
@@ -213,17 +236,19 @@ struct PatchEngineApplicationStore {
         }
         if let record = journal.engineRecord {
             _ = try Self.encodedRecord(record)
-            guard journal.schemaVersion == 3, record.projectID == projectID,
-                  record.operationID == transactionID, record.journalID == transactionID,
-                  record.engine != .airLift, record.baseline == .capturedPriorState,
-                  record.phase == .writing, record.completedBatches == 0, record.totalBatches == 0,
-                  Set(journal.records.map(\.key)).isSubset(of: Set(record.targetKeys)),
-                  (journal.createdDirectories ?? []).allSatisfy({ directory in
-                      // Auto-created parents need not be explicit package
-                      // targets, but must belong to a bound payload/directory.
-                      record.targetKeys.contains { $0 == directory.key || $0.hasPrefix(directory.key + "/") }
-                  }) else {
-                throw PatchEngineStateError.invalidRecord
+            guard record.projectID == projectID else { throw PatchEngineStateError.invalidRecord }
+            if !record.isLegacyProvenance {
+                guard journal.schemaVersion == 3,
+                      record.operationID == transactionID, record.journalID == transactionID,
+                      record.baseline == .capturedPriorState,
+                      record.phase == .writing, record.completedBatches == 0, record.totalBatches == 0,
+                      Set(journal.records.map(\.key)).isSubset(of: Set(record.targetKeys)),
+                      (journal.createdDirectories ?? []).allSatisfy({ directory in
+                          // Auto-created parents need not be explicit package/directory targets.
+                          record.targetKeys.contains { $0 == directory.key || $0.hasPrefix(directory.key + "/") }
+                      }) else {
+                    throw PatchEngineStateError.invalidRecord
+                }
             }
             for key in record.targetKeys {
                 let parts = key.split(separator: "\0", omittingEmptySubsequences: false)
@@ -254,9 +279,9 @@ struct PatchEngineApplicationStore {
             guard !journals.contains(where: { $0.isTerminal && $0.createdAt > pending.createdAt }) else {
                 throw PatchEngineStateError.invalidRecord
             }
-            return pending.engineRecord == nil ? nil : pending
+            return pending.engineRecord == nil || pending.engineRecord?.isLegacyProvenance == true ? nil : pending
         }
-        return journals.sorted { $0.createdAt > $1.createdAt }.first.flatMap { $0.engineRecord == nil ? nil : $0 }
+        return journals.sorted { $0.createdAt > $1.createdAt }.first.flatMap { $0.engineRecord == nil || $0.engineRecord?.isLegacyProvenance == true ? nil : $0 }
     }
 
     func read(_ projectID: UUID) throws -> PatchEngineApplicationRecord? {
@@ -270,12 +295,6 @@ struct PatchEngineApplicationStore {
             try record.validate(); sidecar = record
         }
         guard let journal = try latestBoundJournal(projectID), var bound = journal.engineRecord else { return sidecar }
-        if let sidecar, sidecar.engine == .airLift, journal.isTerminal {
-            // A later AirLift application has no direct backup. A terminal
-            // direct journal must not hide that new unbacked obligation or
-            // make its old baseline appear restorable after AirLift writes.
-            return sidecar
-        }
         if let sidecar {
             if sidecar.journalID == bound.journalID {
                 guard sidecar.operationID == bound.operationID, sidecar.engine == bound.engine,
@@ -285,7 +304,7 @@ struct PatchEngineApplicationStore {
             } else {
                 // A stale project index may only be replaced by a newer bound
                 // journal after proving the previous direct journal terminated.
-                guard sidecar.engine != .airLift, sidecar.baseline != .legacyUnknown,
+                guard !sidecar.isLegacyProvenance, sidecar.baseline == .capturedPriorState,
                       let previousID = sidecar.journalID, sidecar.operationID == previousID else {
                     throw PatchEngineStateError.invalidRecord
                 }
@@ -307,50 +326,66 @@ struct PatchEngineApplicationStore {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try data.write(to: url(record.projectID), options: .atomic)
     }
+    private static let legacyAppliedPrefix = "airlift.applied."
+    static func legacyAppliedKey(_ projectID: UUID) -> String {
+        legacyAppliedPrefix + projectID.uuidString
+    }
+    static func hasLegacyAppliedMarker(_ projectID: UUID, defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: legacyAppliedKey(projectID))
+    }
+    /// Validate old marker-only history before accepting a new baseline. A
+    /// marker without a readable sidecar has unknown targets and must remain a
+    /// recovery block until the user restores or exports the original data.
     func requireResolvedLegacyHistory(defaults: UserDefaults = .standard) throws {
-        let prefix = "airlift.applied."
-        for (key, value) in defaults.dictionaryRepresentation() where key.hasPrefix(prefix) {
+        for (key, value) in defaults.dictionaryRepresentation() where key.hasPrefix(Self.legacyAppliedPrefix) {
             guard (value as? NSNumber)?.boolValue == true || value as? Bool == true else { continue }
-            guard let projectID = UUID(uuidString: String(key.dropFirst(prefix.count))),
-                  try read(projectID) != nil else { throw PatchEngineStateError.legacyTargetsUnknown }
+            guard let projectID = UUID(uuidString: String(key.dropFirst(Self.legacyAppliedPrefix.count))) else {
+                throw PatchEngineStateError.recoveryRequired
+            }
+            do {
+                guard try read(projectID) != nil else { throw PatchEngineStateError.recoveryRequired }
+            } catch {
+                // A damaged historical sidecar is still a recovery obligation;
+                // never surface its decoder details as a provider/runtime error.
+                throw PatchEngineStateError.recoveryRequired
+            }
         }
     }
-    func requireNoUnbackedOverlap(projectID: UUID, targetKeys: [String], includingBackedApplications: Bool = false) throws {
+    func requireNoUnbackedOverlap(projectID: UUID, targetKeys: [String]) throws {
         guard FileManager.default.fileExists(atPath: directory.path) else { return }
         for item in try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) where item.pathExtension == "plist" {
             guard let id = UUID(uuidString: item.deletingPathExtension().lastPathComponent),
                   let record = try read(id) else { throw PatchEngineStateError.invalidRecord }
-            guard record.phase != .restored, includingBackedApplications || record.engine == .airLift else { continue }
+            guard record.phase != .restored else { continue }
             if record.projectID == projectID || record.targetKeys.contains(where: { old in
                 targetKeys.contains { old == $0 || old.hasPrefix($0 + "/") || $0.hasPrefix(old + "/") }
             }) { throw PatchEngineStateError.recoveryRequired }
         }
     }
     static func reconcile(record: PatchEngineApplicationRecord?, journal: PatchApplicationState?,
-                          legacyAirLift: Bool) -> PatchApplicationState? {
+                          legacyProvenance: Bool = false) -> PatchApplicationState? {
         if let record {
-            if record.engine == .airLift { return record.applicationState }
+            if record.isLegacyProvenance { return record.phase == .restored ? .off : .recoveryRequired }
             guard let journal else { return .recoveryRequired }
             // A committed journal owns its original bytes and crash recovery;
             // stale preference booleans cannot override a bound new record.
             if journal == .off { return .off }
             return record.phase == .restored ? .recoveryRequired : journal
         }
-        if legacyAirLift && journal != nil { return .recoveryRequired }
-        if legacyAirLift { return .applied }
+        if legacyProvenance { return .recoveryRequired }
         return journal
     }
     static func requireDirectRestore(record: PatchEngineApplicationRecord?, receiptID: UUID?,
-                                     journal: PatchApplicationState?, legacyAirLift: Bool) throws {
+                                     journal: PatchApplicationState?, legacyProvenance: Bool = false) throws {
         if let record {
-            guard record.engine != .airLift, record.baseline != .legacyUnknown else { throw PatchEngineStateError.airLiftNoBackup }
+            guard record.baseline == .capturedPriorState, !record.isLegacyProvenance else {
+                throw PatchEngineStateError.restoreProviderUnavailable
+            }
             guard record.journalID == receiptID || journal == .off else { throw PatchEngineStateError.invalidRecord }
             return
         }
-        if legacyAirLift {
-            if journal != nil { throw PatchEngineStateError.legacyAmbiguous }
-            throw PatchEngineStateError.airLiftNoBackup
-        }
+        if legacyProvenance { throw PatchEngineStateError.restoreProviderUnavailable }
+        if journal != nil && journal != .off { throw PatchEngineStateError.recoveryRequired }
     }
 }
 // END PATCH ENGINE PROVENANCE
@@ -559,6 +594,7 @@ enum PatchTransaction {
         engine: PatchWriteEngine = .legacy3105,
         allowOverlap: Bool = false,
         containerResolver: (String) throws -> URL,
+        prepareDirectory: ((URL) throws -> Void)? = nil,
         beforeWrite: ((Int) throws -> Void)? = nil,
         beforeProvenanceWrite: (() throws -> Void)? = nil,
         fileManager: FileManager = .default
@@ -576,9 +612,11 @@ enum PatchTransaction {
         }
         let engineStore = PatchEngineApplicationStore(backupRoot: backupRoot)
         try engineStore.requireResolvedLegacyHistory()
-        let previousEngine = try engineStore.read(project.id)
-        let legacyAirLift = UserDefaults.standard.bool(forKey: "airlift.applied.\(project.id.uuidString)")
-        if previousEngine == nil && legacyAirLift { throw PatchEngineStateError.airLiftNoBackup }
+        let previousRecord = try engineStore.read(project.id)
+        if (previousRecord?.isLegacyProvenance == true && previousRecord?.phase != .restored) ||
+            (previousRecord == nil && PatchEngineApplicationStore.hasLegacyAppliedMarker(project.id)) {
+            throw PatchEngineStateError.restoreProviderUnavailable
+        }
         let engineTargets = (project.rules.map { $0.bundleID + "\0" + $0.relativePath }
             + project.directories.map { $0.bundleID + "\0" + $0.relativePath }).sorted()
         if !allowOverlap {
@@ -712,6 +750,10 @@ enum PatchTransaction {
         do {
             for resolved in resolvedRules {
                 try DirectPatchExecutionContext.check()
+                let parentDir = resolved.target.deletingLastPathComponent()
+                if fileManager.fileExists(atPath: parentDir.path) {
+                    try (prepareDirectory ?? DirectPatchDirectoryGrantContext.current)(parentDir)
+                }
                 let existed = fileManager.fileExists(atPath: resolved.target.path)
                 let backupFilename = existed ? "\(resolved.rule.id.uuidString).original" : nil
                 let appliedFilename = project.isPrivate
@@ -782,6 +824,7 @@ enum PatchTransaction {
             }
             for (index, resolved) in resolvedRules.enumerated() {
                 try DirectPatchExecutionContext.check()
+                try (prepareDirectory ?? DirectPatchDirectoryGrantContext.current)(resolved.target.deletingLastPathComponent())
                 try beforeWrite?(index)
                 try atomicWrite(
                     resolved.rule.replacementData,
@@ -842,7 +885,7 @@ enum PatchTransaction {
         let store = PatchEngineApplicationStore(backupRoot: backupRoot)
         try PatchEngineApplicationStore.requireDirectRestore(record: try store.read(receipt.projectID), receiptID: receipt.id,
             journal: try recordedApplicationState(receipt: receipt),
-            legacyAirLift: UserDefaults.standard.bool(forKey: "airlift.applied.\(receipt.projectID.uuidString)"))
+            legacyProvenance: PatchEngineApplicationStore.hasLegacyAppliedMarker(receipt.projectID))
         do {
             let journal = try activeJournal(for: receipt)
             guard journal.status == .applied else {
@@ -870,6 +913,7 @@ enum PatchTransaction {
         receipt: PatchTransactionReceipt,
         allowChangedTargets: Bool = false,
         containerResolver: (String) throws -> URL,
+        prepareDirectory: ((URL) throws -> Void)? = nil,
         beforeWrite: ((Int) throws -> Void)? = nil,
         fileManager: FileManager = .default
     ) throws {
@@ -878,7 +922,7 @@ enum PatchTransaction {
         let engineRecord = try engineStore.read(receipt.projectID)
         try PatchEngineApplicationStore.requireDirectRestore(record: engineRecord, receiptID: receipt.id,
             journal: try recordedApplicationState(receipt: receipt),
-            legacyAirLift: UserDefaults.standard.bool(forKey: "airlift.applied.\(receipt.projectID.uuidString)"))
+            legacyProvenance: PatchEngineApplicationStore.hasLegacyAppliedMarker(receipt.projectID))
         do {
             var journal = try activeJournal(for: receipt)
             let transactionDirectory = receipt.journalURL.deletingLastPathComponent()
@@ -912,6 +956,7 @@ enum PatchTransaction {
             ) {
                 for (index, item) in resolved.reversed().enumerated() {
                     try DirectPatchExecutionContext.check()
+                    try (prepareDirectory ?? DirectPatchDirectoryGrantContext.current)(item.target.deletingLastPathComponent())
                     try beforeWrite?(index)
                     if item.record.originalExisted {
                         let backup = transactionDirectory.appendingPathComponent(
@@ -954,7 +999,7 @@ enum PatchTransaction {
         let store = PatchEngineApplicationStore(backupRoot: backupRoot)
         try PatchEngineApplicationStore.requireDirectRestore(record: try store.read(receipt.projectID), receiptID: receipt.id,
             journal: try recordedApplicationState(receipt: receipt),
-            legacyAirLift: UserDefaults.standard.bool(forKey: "airlift.applied.\(receipt.projectID.uuidString)"))
+            legacyProvenance: PatchEngineApplicationStore.hasLegacyAppliedMarker(receipt.projectID))
         do {
             let journal = try activeJournal(for: receipt)
             guard journal.status == .applied else {
@@ -1791,10 +1836,21 @@ enum DevicePatchService {
     static func apply(project: PatchProject, preparedContainers: [String: URL]? = nil, allowOverlap: Bool = true) throws -> PatchTransactionReceipt {
         let bundleIDs = orderedBundleIdentifiers(in: project)
         return try withResolvedContainers(bundleIDs: bundleIDs, prepared: preparedContainers) { roots in
-            try PatchTransaction.apply(
+            let writeEngine: PatchWriteEngine
+            switch ExploitSupportPolicy.currentAccessProvider {
+            case .legacy3105:
+                writeEngine = .legacy3105
+            case .worseQuery:
+                writeEngine = .worseQuery
+            case .hotdog:
+                writeEngine = .hotdog
+            case .unsupported:
+                throw WorseQueryError.unsupportedOS(AppInfo.osBuild)
+            }
+            return try PatchTransaction.apply(
                 project: project,
                 backupRoot: try PatchProjectLibrary.backupRootURL(),
-                engine: ExploitSupportPolicy.currentAccessProvider == .legacy3105 ? .legacy3105 : .worseQuery,
+                engine: writeEngine,
                 allowOverlap: allowOverlap,
                 containerResolver: { bundleID in
                     guard let root = roots[bundleID] else {
@@ -1875,7 +1931,10 @@ enum DevicePatchService {
         operation: ([String: URL]) throws -> T
     ) throws -> T {
         var roots: [String: URL] = [:]
+        var rootPathSet = Set<String>()
+        var grantedDirs = Set<String>()
         var handles: [Int64] = []
+        let handleLock = NSLock()
         defer { handles.reversed().forEach { sandbox_extension_release_handle($0) } }
 
         for bundleID in bundleIDs {
@@ -1903,8 +1962,55 @@ enum DevicePatchService {
                 let handle = ContainerStore.grantContainerAccess(path)
                 if handle >= 0 { handles.append(handle) }
             }
-            roots[bundleID] = PatchPathValidator.canonicalFileURL(URL(fileURLWithPath: path, isDirectory: true))
+            let canonicalRoot = PatchPathValidator.canonicalFileURL(URL(fileURLWithPath: path, isDirectory: true))
+            roots[bundleID] = canonicalRoot
+            rootPathSet.insert(canonicalRoot.path)
         }
-        return try operation(roots)
+        let prepareDirectory: (URL) throws -> Void = { directory in
+            let dirPath = PatchPathValidator.canonicalFileURL(directory).path
+            if rootPathSet.contains(dirPath) { return }
+            handleLock.lock()
+            let alreadyGranted = !grantedDirs.insert(dirPath).inserted
+            handleLock.unlock()
+            if alreadyGranted { return }
+            if ExploitSupportPolicy.currentEffectiveAccessProvider == .hotdog {
+                if let handle = try? HotdogHelper.acquireExactDirectoryAccess(for: dirPath), handle >= 0 {
+                    handleLock.lock()
+                    handles.append(handle)
+                    handleLock.unlock()
+                }
+            } else if WorseQueryHelper.isAvailable {
+                if let handle = try? WorseQueryHelper.acquireExactDirectoryAccess(for: dirPath), handle >= 0 {
+                    handleLock.lock()
+                    handles.append(handle)
+                    handleLock.unlock()
+                }
+            }
+        }
+        return try DirectPatchDirectoryGrantContext.withGrant(prepareDirectory) {
+            try operation(roots)
+        }
+    }
+}
+
+private final class DirectPatchDirectoryGrantBox: NSObject {
+    let grant: (URL) throws -> Void
+    init(_ grant: @escaping (URL) throws -> Void) { self.grant = grant }
+}
+
+private enum DirectPatchDirectoryGrantContext {
+    private static let key = "novax.direct-patch.directory-grant"
+    static var current: ((URL) throws -> Void)? {
+        (Thread.current.threadDictionary[key] as? DirectPatchDirectoryGrantBox)?.grant
+    }
+    static func withGrant<T>(_ grant: @escaping (URL) throws -> Void, operation: () throws -> T) rethrows -> T {
+        let dictionary = Thread.current.threadDictionary
+        let previous = dictionary[key]
+        dictionary[key] = DirectPatchDirectoryGrantBox(grant)
+        defer {
+            if let previous { dictionary[key] = previous }
+            else { dictionary.removeObject(forKey: key) }
+        }
+        return try operation()
     }
 }

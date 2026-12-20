@@ -80,6 +80,8 @@ public final class WorseQueryHelper {
     private static let groupStateLock = NSLock()
     private static var groupProbeCompleted = false
     private static var verifiedGroup: String?
+    private static var preferredAltFlag: Bool?
+    private static var runtimeDenied = false
 
     /// Danh sách các App Group định danh dự phòng
     public static let candidateAppGroups: [String] = {
@@ -126,7 +128,25 @@ public final class WorseQueryHelper {
         groupStateLock.lock()
         verifiedGroup = nil
         groupProbeCompleted = false
+        preferredAltFlag = nil
+        runtimeDenied = false
         groupStateLock.unlock()
+    }
+
+    public static var isGroupProbeCompleted: Bool {
+        groupStateLock.lock()
+        let completed = groupProbeCompleted
+        groupStateLock.unlock()
+        return completed
+    }
+
+    public static func probeActiveAppGroupInBackground(completion: @escaping @MainActor () -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            _ = resolveActiveAppGroup()
+            Task { @MainActor in
+                completion()
+            }
+        }
     }
 
     /// Kiểm tra App Group có sẵn sàng hay không
@@ -145,7 +165,10 @@ public final class WorseQueryHelper {
 
     /// Preconditions only; the daemon may still reject a real access request.
     public static var isAvailable: Bool {
-        isOSSupported && isAppGroupConfigured
+        groupStateLock.lock()
+        let denied = runtimeDenied
+        groupStateLock.unlock()
+        return isOSSupported && !denied && isAppGroupConfigured
     }
 
     static var preparationContext: String {
@@ -174,6 +197,7 @@ public final class WorseQueryHelper {
             groupStateLock.lock()
             verifiedGroup = group
             groupProbeCompleted = true
+            runtimeDenied = false
             groupStateLock.unlock()
             reports.append("SELECTED writable_group=\(group)")
             return reports.joined(separator: "\n")
@@ -263,63 +287,116 @@ public final class WorseQueryHelper {
         return paths
     }
 
-    /// Cấp phát quyền Sandbox Extension cho đường dẫn mục tiêu
-    public static func acquireAccess(for targetPath: String, createDir: Bool = false) throws -> Int64 {
+    private static func canOpenTarget(_ path: String) -> Bool {
+        let fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        if fd >= 0 {
+            close(fd)
+            return true
+        }
+        return errno != EPERM
+    }
+
+    private static func mapFailureError(_ handle: Int64, target: String) -> Error {
+        switch handle {
+        case -1:
+            invalidateActiveAppGroup()
+            return WorseQueryError.appGroupUnavailable
+        case -2:
+            return WorseQueryError.dlopenOrSymbolsFailed
+        case -3:
+            return WorseQueryError.queryCreationFailed
+        case -4, -9:
+            return WorseQueryError.localFilesystemFailure(nativeDiagnostics)
+        case -5:
+            return WorseQueryError.queryRejected
+        case -6:
+            return WorseQueryError.kernelRefusedExtension
+        case -7:
+            return WorseQueryError.extensionConsumptionFailed
+        case -8:
+            return WorseQueryError.nativeException
+        case -255:
+            return WorseQueryError.targetNotFound(target)
+        default:
+            return WorseQueryError.unknownError(handle)
+        }
+    }
+
+    private static func requestSandboxHandle(for effectiveTarget: String, createDir: Bool) throws -> Int64 {
         guard isOSSupported else {
             let v = "\(ProcessInfo.processInfo.operatingSystemVersion.majorVersion).\(ProcessInfo.processInfo.operatingSystemVersion.minorVersion)"
             throw WorseQueryError.unsupportedOS(v)
         }
 
-
         if (ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27
             || ExploitSupportPolicy.currentRequiresWorseQueryPreparation) && Thread.isMainThread {
             throw WorseQueryError.mainThreadAccess
         }
-        guard !targetPath.isEmpty else {
-            throw WorseQueryError.invalidPath(targetPath)
-        }
-
-        // Tự động chuẩn hóa mục tiêu về thư mục gốc container nếu là đường dẫn con
-        let canonical = ContainerDiscoveryMerger.canonicalPath(targetPath)
-        guard isScopeSupported(for: canonical) else { throw WorseQueryError.invalidPath(targetPath) }
-        let effectiveTarget = containerRoot(for: canonical) ?? canonical
-
 
         guard let group = resolveActiveAppGroup() else {
             throw WorseQueryError.appGroupUnavailable
         }
 
         let major = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
-        let altFlags = (major == 26 && effectiveTarget.contains("/var/mobile/Containers/Shared/AppGroup"))
+        let defaultAlt = (major == 26 && effectiveTarget.contains("/var/mobile/Containers/Shared/AppGroup"))
+        groupStateLock.lock()
+        let firstAlt = preferredAltFlag ?? defaultAlt
+        groupStateLock.unlock()
 
-        let handle = worse_query(effectiveTarget, group, altFlags, createDir)
+        var handle = worse_query(effectiveTarget, group, firstAlt, createDir)
+        if handle >= 0 && !canOpenTarget(effectiveTarget) {
+            worse_query_release(handle)
+            handle = -7
+        }
         if handle >= 0 {
             return handle
         }
 
-        switch handle {
-        case -1:
-            invalidateActiveAppGroup()
-            throw WorseQueryError.appGroupUnavailable
-        case -2:
-            throw WorseQueryError.dlopenOrSymbolsFailed
-        case -3:
-            throw WorseQueryError.queryCreationFailed
-        case -4, -9:
-            throw WorseQueryError.localFilesystemFailure(nativeDiagnostics)
-        case -5:
-            throw WorseQueryError.queryRejected
-        case -6:
-            throw WorseQueryError.kernelRefusedExtension
-        case -7:
-            throw WorseQueryError.extensionConsumptionFailed
-        case -8:
-            throw WorseQueryError.nativeException
-        case -255:
-            throw WorseQueryError.targetNotFound(effectiveTarget)
-        default:
-            throw WorseQueryError.unknownError(handle)
+        // Mirror WQFiles (WQAccess.m): retry with inverted alt_flags when
+        // containermanagerd rejects the query or issues a token that fails open().
+        if handle == -5 || handle == -6 || handle == -7 {
+            var retry = worse_query(effectiveTarget, group, !firstAlt, createDir)
+            if retry >= 0 && !canOpenTarget(effectiveTarget) {
+                worse_query_release(retry)
+                retry = -7
+            }
+            if retry >= 0 {
+                groupStateLock.lock()
+                preferredAltFlag = !firstAlt
+                runtimeDenied = false
+                groupStateLock.unlock()
+                return retry
+            }
+            handle = retry
         }
+
+        if handle == -4 || handle == -5 || handle == -6 || handle == -7 || handle == -9 {
+            groupStateLock.lock()
+            runtimeDenied = true
+            groupStateLock.unlock()
+        }
+        throw mapFailureError(handle, target: effectiveTarget)
+    }
+
+    /// Cấp phát quyền Sandbox Extension cho đường dẫn mục tiêu (chuẩn hoá về container root)
+    public static func acquireAccess(for targetPath: String, createDir: Bool = false) throws -> Int64 {
+        guard !targetPath.isEmpty else {
+            throw WorseQueryError.invalidPath(targetPath)
+        }
+        let canonical = ContainerDiscoveryMerger.canonicalPath(targetPath)
+        guard isScopeSupported(for: canonical) else { throw WorseQueryError.invalidPath(targetPath) }
+        let effectiveTarget = containerRoot(for: canonical) ?? canonical
+        return try requestSandboxHandle(for: effectiveTarget, createDir: createDir)
+    }
+
+    /// Cấp quyền trực tiếp trên thư mục con cụ thể (theo ghi chú iOS 27.0.1 của WQFiles-main)
+    public static func acquireExactDirectoryAccess(for directoryPath: String, createDir: Bool = false) throws -> Int64 {
+        guard !directoryPath.isEmpty else {
+            throw WorseQueryError.invalidPath(directoryPath)
+        }
+        let canonical = ContainerDiscoveryMerger.canonicalPath(directoryPath)
+        guard isScopeSupported(for: canonical) else { throw WorseQueryError.invalidPath(directoryPath) }
+        return try requestSandboxHandle(for: canonical, createDir: createDir)
     }
 
     /// Giải phóng handle Sandbox Extension
@@ -343,6 +420,14 @@ public final class WorseQueryHelper {
 
         let handle = try acquireAccess(for: resolvedTarget, createDir: createDir)
         defer { releaseAccess(handle: handle) }
+        let canonical = ContainerDiscoveryMerger.canonicalPath(resolvedTarget)
+        let exactDirHandle: Int64
+        if let root = containerRoot(for: canonical), canonical != root, fm.fileExists(atPath: canonical) {
+            exactDirHandle = (try? acquireExactDirectoryAccess(for: canonical, createDir: false)) ?? -1
+        } else {
+            exactDirHandle = -1
+        }
+        defer { releaseAccess(handle: exactDirHandle) }
         return try operation()
     }
 
@@ -359,6 +444,14 @@ public final class WorseQueryHelper {
 
         let handle = try acquireAccess(for: resolvedTarget, createDir: createDir)
         defer { releaseAccess(handle: handle) }
+        let canonical = ContainerDiscoveryMerger.canonicalPath(resolvedTarget)
+        let exactDirHandle: Int64
+        if let root = containerRoot(for: canonical), canonical != root, fm.fileExists(atPath: canonical) {
+            exactDirHandle = (try? acquireExactDirectoryAccess(for: canonical, createDir: false)) ?? -1
+        } else {
+            exactDirHandle = -1
+        }
+        defer { releaseAccess(handle: exactDirHandle) }
         return try await operation()
     }
 
@@ -373,15 +466,23 @@ public final class WorseQueryHelper {
 
     /// Ghi dữ liệu vào tệp container trực tiếp (tự động tạo thư mục con nếu cần)
     public static func writeFile(data: Data, to path: String) throws {
-        let parentDir = (path as NSString).deletingLastPathComponent
-        let targetAccessPath = FileManager.default.fileExists(atPath: parentDir) ? parentDir : path
+        let canonical = ContainerDiscoveryMerger.canonicalPath(path)
+        let parentDir = (canonical as NSString).deletingLastPathComponent
+        let targetAccessPath = FileManager.default.fileExists(atPath: parentDir) ? parentDir : canonical
 
         try withSandboxAccess(for: targetAccessPath, createDir: true) {
-            let fileURL = URL(fileURLWithPath: path)
+            let fileURL = URL(fileURLWithPath: canonical)
             let parentURL = fileURL.deletingLastPathComponent()
             if !FileManager.default.fileExists(atPath: parentURL.path) {
                 try FileManager.default.createDirectory(at: parentURL, withIntermediateDirectories: true)
             }
+            let dirHandle: Int64
+            if let root = containerRoot(for: parentURL.path), parentURL.path != root {
+                dirHandle = (try? acquireExactDirectoryAccess(for: parentURL.path, createDir: false)) ?? -1
+            } else {
+                dirHandle = -1
+            }
+            defer { releaseAccess(handle: dirHandle) }
             try data.write(to: fileURL, options: .atomic)
         }
     }

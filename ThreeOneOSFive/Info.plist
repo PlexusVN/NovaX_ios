@@ -75,7 +75,6 @@
     </array>
     <key>LSApplicationQueriesSchemes</key>
     <array>
-        <string>localdevvpn</string>
         <string>App-Prefs</string>
         <string>app-prefs</string>
         <string>prefs</string>
@@ -85,13 +84,6 @@
     <array>
         <string>audio</string>
         <string>fetch</string>
-    </array>
-    <key>NSLocalNetworkUsageDescription</key>
-    <string>NovaX dùng mạng cục bộ để phát host Remote Pairing trên thiết bị và kết nối dịch vụ hệ thống qua LocalDevVPN.</string>
-    <key>NSBonjourServices</key>
-    <array>
-        <string>_remotepairing-pairable-host._tcp</string>
-        <string>_aircardprobe._tcp</string>
     </array>
 </dict>
 </plist>

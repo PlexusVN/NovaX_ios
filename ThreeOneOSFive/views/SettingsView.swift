@@ -60,9 +60,6 @@ struct SettingsView: View {
                     LabeledContent(language.text("settings.ios_version"), value: "\(AppInfo.osVersion) (\(AppInfo.osBuild))")
                 }
 
-                if ExploitSupportPolicy.currentAccessProvider == .airLift {
-                    AirLiftSettingsSection()
-                }
 
                 Section {
                     HStack {

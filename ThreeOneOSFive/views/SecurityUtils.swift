@@ -114,7 +114,7 @@ enum NetworkSecurityError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .proxyConfigured:
-            return "Phát hiện proxy HTTP/HTTPS, SOCKS hoặc proxy tự động. Hãy tắt proxy bắt gói tin rồi thử lại. LocalDevVPN của AirLift vẫn được hỗ trợ."
+            return "Phát hiện proxy HTTP/HTTPS, SOCKS hoặc proxy tự động. Hãy tắt proxy bắt gói tin rồi thử lại. Kết nối VPN hợp lệ vẫn được hỗ trợ."
         case .tlsInterceptionDetected:
             return "Không thể xác minh chứng chỉ máy chủ. Nếu đang dùng ProxyPin hoặc proxy HTTPS, hãy tắt proxy rồi kiểm tra lại."
         case .connectionUnverified:
@@ -352,7 +352,7 @@ final class NetworkSecurityGuard {
         }
         // Also evaluate per-URL proxy resolution (e.g. PAC / domain-scoped rules
         // used by ProxyPin, Shadowrocket, Surge, or Quantumult X) against the API
-        // origin. Route-only LocalDevVPN (10.7.0.1) resolves to kCFProxyTypeNone.
+        // origin. A route-only device transport resolves to kCFProxyTypeNone.
         if let apiURL = URL(string: AppSecurityConfiguration.apiOrigin),
            let proxies = CFNetworkCopyProxiesForURL(apiURL as CFURL, rawSettings).takeRetainedValue() as? [[String: Any]] {
             let noneType = kCFProxyTypeNone as String
@@ -406,8 +406,7 @@ enum SystemProxyPolicy {
 
         // Wi-Fi/manual proxies can be reported only inside __SCOPED__. Inspect
         // every interface, including utun, but only react to explicit proxy
-        // flags. LocalDevVPN configures a route to 10.7.0.1 and no proxy flags,
-        // so its AirLift tunnel remains allowed.
+        // flags.
         if let scoped = settings["__SCOPED__"] as? [String: Any] {
             for value in scoped.values {
                 if let dictionary = value as? [String: Any], dictionaryHasProxy(dictionary) {

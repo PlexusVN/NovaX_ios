@@ -82,13 +82,7 @@
 		3105L201 /* NextDNSManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105L101; };
 		3105M200 /* GuidesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105M100; };
 		3105M201 /* GuideService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105M101; };
-		3105N200 /* AirLiftTunnelManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105N100; };
-		3105N201 /* AirLiftPairingManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105N101; };
-		3105N202 /* AirTrafficProtocolClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105N102; };
 		3105N203 /* StorageEngineCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105N103; };
-		3105N204 /* AirLiftSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105N104; };
-		3105N205 /* AirliftFFI.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3105N105; };
-		3105N206 /* GrappaHelper.m in Sources */ = {isa = PBXBuildFile; fileRef = 3105N106; };
 		3105SEC01 /* DeviceIdentityService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105SEC02; };
 		3105SEC03 /* RequestProofService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105SEC04; };
 		3105SEC05 /* ServerSignatureVerifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105SEC06; };
@@ -193,14 +187,7 @@
 		3105L101 /* NextDNSManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NextDNSManager.swift; sourceTree = "<group>"; };
 		3105M100 /* GuidesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuidesView.swift; sourceTree = "<group>"; };
 		3105M101 /* GuideService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuideService.swift; sourceTree = "<group>"; };
-		3105N100 /* AirLiftTunnelManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AirLiftTunnelManager.swift; sourceTree = "<group>"; };
-		3105N101 /* AirLiftPairingManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AirLiftPairingManager.swift; sourceTree = "<group>"; };
-		3105N102 /* AirTrafficProtocolClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AirTrafficProtocolClient.swift; sourceTree = "<group>"; };
 		3105N103 /* StorageEngineCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageEngineCoordinator.swift; sourceTree = "<group>"; };
-		3105N104 /* AirLiftSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AirLiftSettingsSection.swift; sourceTree = "<group>"; };
-		3105N105 /* AirliftFFI.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = AirliftFFI.xcframework; sourceTree = "<group>"; };
-		3105N106 /* GrappaHelper.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = GrappaHelper.m; sourceTree = "<group>"; };
-		3105N107 /* GrappaHelper.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GrappaHelper.h; sourceTree = "<group>"; };
 		3105A121 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
 		3105A122 /* vi */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = vi; path = vi.lproj/Localizable.strings; sourceTree = "<group>"; };
 		3105B123 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/Localizable.strings"; sourceTree = "<group>"; };
@@ -219,7 +206,6 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				3105N205 /* AirliftFFI.xcframework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -238,7 +224,6 @@
 		3105N400 /* Frameworks */ = {
 			isa = PBXGroup;
 			children = (
-				3105N105 /* AirliftFFI.xcframework */,
 			);
 			path = Frameworks;
 			sourceTree = "<group>";
@@ -312,7 +297,6 @@
 				3105F110 /* ForgeStudioView.swift */,
 				3105L100 /* DNSManagerView.swift */,
 				3105M100 /* GuidesView.swift */,
-				3105N104 /* AirLiftSettingsSection.swift */,
 			);
 			path = views;
 			sourceTree = "<group>";
@@ -359,9 +343,6 @@
 				3105A025 /* Utils.swift */,
 				3105L101 /* NextDNSManager.swift */,
 				3105M101 /* GuideService.swift */,
-				3105N100 /* AirLiftTunnelManager.swift */,
-				3105N101 /* AirLiftPairingManager.swift */,
-				3105N102 /* AirTrafficProtocolClient.swift */,
 				3105N103 /* StorageEngineCoordinator.swift */,
 				3105SEC02 /* DeviceIdentityService.swift */,
 				3105SEC04 /* RequestProofService.swift */,
@@ -372,8 +353,6 @@
 				A57A00000000000000000008 /* NetworkAccessGate.swift */,
 				A57A0000000000000000000A /* AppSecurityConfiguration.swift */,
 				A57E00000000000000000002 /* LicenseVerification.swift */,
-				3105N106 /* GrappaHelper.m */,
-				3105N107 /* GrappaHelper.h */,
 			);
 			path = helpers;
 			sourceTree = "<group>";
@@ -406,7 +385,6 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 3105A600;
 			buildPhases = (
-				A57F00000000000000000001 /* Verify Native iOS Compatibility */,
 				3105A700 /* Sources */,
 				3105A300 /* Frameworks */,
 				3105A800 /* Resources */,
@@ -464,17 +442,6 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
-		A57F00000000000000000001 /* Verify Native iOS Compatibility */ = {
-			isa = PBXShellScriptBuildPhase;
-			buildActionMask = 2147483647;
-			files = ();
-			inputPaths = ();
-			name = "Verify Native iOS Compatibility";
-			outputPaths = ();
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "set -eu\ncase \"$PLATFORM_NAME\" in\n  iphoneos) LIB=ios-arm64; PLATFORM=device ;;\n  iphonesimulator) LIB=ios-arm64-simulator; PLATFORM=simulator ;;\n  *) echo \"Unsupported platform: $PLATFORM_NAME\" >&2; exit 1 ;;\nesac\npython3 \"$SRCROOT/ReleaseTools/verify_native_compatibility.py\" --archive \"$SRCROOT/Frameworks/AirliftFFI.xcframework/$LIB/libairlift_ffi.a\" --platform \"$PLATFORM\" --max-ios 16.0 || { echo \"Rebuild native archives first: bash ReleaseTools/build_airlift_compat.sh\" >&2; exit 1; }\n";
-		};
 		3105A901 /* PostBuild Obfuscation */ = {
 			isa = PBXShellScriptBuildPhase;
 			buildActionMask = 2147483647;

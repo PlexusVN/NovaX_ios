@@ -55,7 +55,13 @@ public enum HotdogHelper {
     }
 
     public static var isOSSupported: Bool {
-        ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 15
+        let version = AppInfo.versionTuple
+        return ExploitSupportPolicy.supportsHotdog(
+            major: version.major,
+            minor: version.minor,
+            patch: version.patch,
+            build: AppInfo.osBuild
+        )
     }
 
     public static var isAvailable: Bool {
@@ -139,6 +145,36 @@ public enum HotdogHelper {
         #endif
     }
 
+    private static func acquireRawToken(for canonical: String, originalTarget: String) throws -> Int64 {
+        let handle = wq_hotdog_token(canonical)
+        if handle >= 0 {
+            return handle
+        }
+        let rawStatus = wq_hotdog_status()
+        let status: String
+        if rawStatus.isEmpty || rawStatus.hasPrefix("active (") {
+            let name = (canonical as NSString).lastPathComponent
+            status = "Không nhận được quyền truy cập cho \(name.isEmpty ? canonical : name) (mã \(handle))."
+        } else {
+            status = rawStatus
+        }
+        switch handle {
+        case -1:
+            throw HotdogError.unsupportedPath(originalTarget)
+        case -2:
+            throw HotdogError.serviceUnavailable(status)
+        case -3:
+            throw HotdogError.targetNotFound(canonical)
+        case -5:
+            throw HotdogError.extensionConsumptionFailed
+        default:
+            if !wq_hotdog_has_carrier() && rawStatus.localizedCaseInsensitiveContains("carrier") {
+                throw HotdogError.carrierRequired
+            }
+            throw HotdogError.tokenDenied(status)
+        }
+    }
+
     public static func acquireAccess(for targetPath: String) throws -> Int64 {
         #if targetEnvironment(simulator)
         throw HotdogError.serviceUnavailable("Simulator không hỗ trợ hotd0g.")
@@ -150,26 +186,25 @@ public enum HotdogHelper {
         guard isScopeSupported(for: target) else {
             throw HotdogError.unsupportedPath(targetPath)
         }
-        let handle = wq_hotdog_token(target)
-        if handle >= 0 {
-            return handle
+        let effectiveTarget = WorseQueryHelper.containerRoot(for: target) ?? target
+        return try acquireRawToken(for: effectiveTarget, originalTarget: targetPath)
+        #endif
+    }
+
+    /// Cấp quyền trực tiếp trên chính thư mục đích cụ thể (cần thiết trên iOS 27+
+    /// vì sandbox extension của container root không tự phủ sâu >= 2 cấp khi ghi).
+    public static func acquireExactDirectoryAccess(for directoryPath: String) throws -> Int64 {
+        #if targetEnvironment(simulator)
+        throw HotdogError.serviceUnavailable("Simulator không hỗ trợ hotd0g.")
+        #else
+        if Thread.isMainThread {
+            throw HotdogError.mainThreadAccess
         }
-        let status = wq_hotdog_status()
-        switch handle {
-        case -1:
-            throw HotdogError.unsupportedPath(target)
-        case -2:
-            throw HotdogError.serviceUnavailable(status)
-        case -3:
-            throw HotdogError.targetNotFound(target)
-        case -5:
-            throw HotdogError.extensionConsumptionFailed
-        default:
-            if !wq_hotdog_has_carrier() && status.localizedCaseInsensitiveContains("carrier") {
-                throw HotdogError.carrierRequired
-            }
-            throw HotdogError.tokenDenied(status)
+        let target = canonicalPrivateVarPath(directoryPath)
+        guard isScopeSupported(for: target) else {
+            throw HotdogError.unsupportedPath(directoryPath)
         }
+        return try acquireRawToken(for: target, originalTarget: directoryPath)
         #endif
     }
 
@@ -196,6 +231,13 @@ public enum HotdogHelper {
 
         let handle = try acquireAccess(for: target)
         defer { releaseAccess(handle: handle) }
+        let exactDirHandle: Int64
+        if let root = WorseQueryHelper.containerRoot(for: target), target != root, fm.fileExists(atPath: target) {
+            exactDirHandle = (try? acquireExactDirectoryAccess(for: target)) ?? -1
+        } else {
+            exactDirHandle = -1
+        }
+        defer { releaseAccess(handle: exactDirHandle) }
         return try operation()
     }
 
@@ -213,6 +255,13 @@ public enum HotdogHelper {
             if !FileManager.default.fileExists(atPath: parent.path) {
                 try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
             }
+            let dirHandle: Int64
+            if let root = WorseQueryHelper.containerRoot(for: parent.path), parent.path != root {
+                dirHandle = (try? acquireExactDirectoryAccess(for: parent.path)) ?? -1
+            } else {
+                dirHandle = -1
+            }
+            defer { releaseAccess(handle: dirHandle) }
             try data.write(to: url, options: .atomic)
         }
     }

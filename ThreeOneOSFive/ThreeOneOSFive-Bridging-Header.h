@@ -7,6 +7,5 @@
 #import "kexploit/kutils.h"
 #import "helpers/AppIconHelper.h"
 #import "helpers/DisplayIdentity.h"
-#import "helpers/GrappaHelper.h"
 #import "exploit/WQHotdog.h"
 #import "exploit/WQHotdogSupport.h"
