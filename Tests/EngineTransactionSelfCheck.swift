@@ -39,6 +39,7 @@ import Foundation
         try Fixture.store.save(record)
         try check(try Fixture.store.read(id) == record, "provenance survives persistence")
 
+        Fixture.reset(root.appendingPathComponent("apply"))
         let coordinator = StorageEngineCoordinator()
         let applied = project()
         try await coordinator.applyPatchProject(applied)
