@@ -1,6 +1,60 @@
+import UserNotifications
 import SwiftUI
 import WebKit
 import UIKit
+
+private final class AimReminder: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = AimReminder()
+    private let identifier = "novax.aim.off.reminder"
+
+    private var reminderIDs: [String] { [identifier, identifier + ".second"] }
+
+    func prepare() async -> Bool {
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        do {
+            return try await center.requestAuthorization(options: [.alert, .sound])
+        } catch {
+            return false
+        }
+    }
+
+    func cancel() {
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: reminderIDs)
+        center.removeDeliveredNotifications(withIdentifiers: reminderIDs)
+    }
+
+    func schedule() async throws {
+        let startedAt = Date()
+        let content = UNMutableNotificationContent()
+        content.title = "NovaX"
+        content.body = "Bạn quên tắt Aim? Đã 15 giây kể từ khi kích hoạt."
+        content.sound = .default
+        let timer = UNTimeIntervalNotificationTrigger(timeInterval: 15, repeats: false)
+        let request = UNNotificationRequest(identifier: identifier, content: content, trigger: timer)
+        try await UNUserNotificationCenter.current().add(request)
+
+        let warning = UNMutableNotificationContent()
+        warning.title = "NovaX • Cảnh báo"
+        warning.body = "Còn 5 giây đến mốc 25 giây. Hãy tắt Aim ngay để tránh nguy cơ bị khóa tài khoản."
+        warning.sound = .default
+        let secondTimer = UNTimeIntervalNotificationTrigger(
+            timeInterval: max(1, 20 - Date().timeIntervalSince(startedAt)), repeats: false)
+        let second = UNNotificationRequest(identifier: reminderIDs[1], content: warning, trigger: secondTimer)
+        try await UNUserNotificationCenter.current().add(second)
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        if reminderIDs.contains(notification.request.identifier) {
+            completionHandler([.banner, .sound, .list])
+        } else {
+            completionHandler([])
+        }
+    }
+}
 
 enum ForgeModule: String, CaseIterable, Identifiable {
     case aim
@@ -42,6 +96,7 @@ struct ForgeGeneratedPackage {
     let data: Data
     let fileName: String
     let generatedAt: Date
+    var needsAimReminder: Bool = false
 }
 
 enum ForgeModulePhase {
@@ -289,7 +344,8 @@ final class ForgeStudioStore: ObservableObject {
             let pkg = ForgeGeneratedPackage(
                 data: downloaded.data,
                 fileName: downloaded.fileName,
-                generatedAt: Date()
+                generatedAt: Date(),
+                needsAimReminder: module == .aim && (options["preset"] as? String) != "goc"
             )
             phases[module] = .ready(pkg)
             notices[module] = "Cấu hình đã sẵn sàng để kích hoạt."
@@ -388,6 +444,10 @@ final class ForgeStudioStore: ObservableObject {
         errors[module] = nil
         notices[module] = nil
         phases[module] = .applying(pkg)
+        var canNotify = false
+        if pkg.needsAimReminder {
+            canNotify = await AimReminder.shared.prepare()
+        }
         Haptics.light()
         let tracker = ForgeStageTracker("gate")
         do {
@@ -404,7 +464,7 @@ final class ForgeStudioStore: ObservableObject {
                     }.value
 
                     tracker.stage = "containers"
-                    let roots = try await self.resolveForgeContainers(bundleIDs: decoded.project.allBundleIdentifiers)
+                    var roots = try await self.resolveForgeContainers(bundleIDs: decoded.project.allBundleIdentifiers)
                     tracker.stage = "network"
                     let networkGeneration = try await NetworkAccessGate.shared.requireAllowed()
                     tracker.stage = "integrity_post"
@@ -426,6 +486,20 @@ final class ForgeStudioStore: ObservableObject {
                        !priorReceipts.contains(where: { $0.id == matchingProjectReceipt.id && $0.projectID == matchingProjectReceipt.projectID }) {
                         priorReceipts.append(matchingProjectReceipt)
                     }
+                    // Resolve containers referenced by any prior receipt of this module so
+                    // restoring an older package with different targets never fails with
+                    // targetAppUnavailable before rolling it back.
+                    let priorBundleIDs = priorReceipts.flatMap {
+                        (try? PatchTransaction.requiredBundleIdentifiers(for: $0)) ?? []
+                    }
+                    let missingPriorBundleIDs = Array(Set(priorBundleIDs).subtracting(roots.keys))
+                    if !missingPriorBundleIDs.isEmpty {
+                        if let extraRoots = try? await self.resolveForgeContainers(bundleIDs: missingPriorBundleIDs) {
+                            for (bundleID, url) in extraRoots where roots[bundleID] == nil {
+                                roots[bundleID] = url
+                            }
+                        }
+                    }
                     tracker.stage = "commit"
                     let receipt: PatchTransactionReceipt = try await DirectPatchExecutor.run(validation: {
                         try NetworkAccessGate.shared.validateGeneration(networkGeneration)
@@ -439,6 +513,7 @@ final class ForgeStudioStore: ObservableObject {
                                     try DevicePatchService.restore(receipt: existingReceipt, allowChangedTargets: true, preparedContainers: roots)
                                 } catch PatchPackageError.restoreFailed,
                                         PatchPackageError.restoreTargetsChanged,
+                                        PatchPackageError.targetAppUnavailable,
                                         is PatchRestoreError,
                                         is PatchEngineStateError {
                                     Self.clearStaleForgeArtifacts(projectID: existingReceipt.projectID, clearLegacyMarkers: false)
@@ -461,6 +536,21 @@ final class ForgeStudioStore: ObservableObject {
             }
             notices[module] = "Đã kích hoạt cấu hình thành công."
             Haptics.success()
+            if module == .aim {
+                AimReminder.shared.cancel()
+                if pkg.needsAimReminder {
+                    if canNotify {
+                        do {
+                            try await AimReminder.shared.schedule()
+                            if case .idle = phase(for: module) { AimReminder.shared.cancel() }
+                        } catch {
+                            notices[module] = "Aim đã bật nhưng không đặt được lời nhắc."
+                        }
+                    } else {
+                        notices[module] = "Aim đã bật. Cho phép thông báo trong Cài đặt để nhận lời nhắc."
+                    }
+                }
+            }
         } catch {
             if let existing = persistedReceipts[module],
                DevicePatchService.latestReceipt(projectID: existing.projectID) == nil {
@@ -522,6 +612,7 @@ final class ForgeStudioStore: ObservableObject {
                 }
             }
             savePersistedReceipt(nil, for: module)
+            if module == .aim { AimReminder.shared.cancel() }
             phases[module] = pkg.map { .ready($0) } ?? .idle
             notices[module] = "Đã đưa về trạng thái mặc định."
             Haptics.success()
@@ -573,7 +664,7 @@ private struct Forge3DPreviewWebView: UIViewRepresentable {
     let payloadJSON: String
 
     private static let previewCacheGenKey = "forge.preview.cache.gen"
-    private static let previewCacheGen = "7.018"
+    private static let previewCacheGen = "7.019"
 
     final class Coordinator: NSObject, WKNavigationDelegate {
         var loaded = false
@@ -602,7 +693,10 @@ private struct Forge3DPreviewWebView: UIViewRepresentable {
         let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
         if UserDefaults.standard.string(forKey: Self.previewCacheGenKey) != Self.previewCacheGen {
             let cacheTypes: Set<String> = [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache]
-            WKWebsiteDataStore.default().removeData(ofTypes: cacheTypes, modifiedSince: .distantPast) {
+            WKWebsiteDataStore.default().removeData(ofTypes: cacheTypes, modifiedSince: .distantPast) { [weak webView, weak coordinator] in
+                guard let webView = webView, let coordinator = coordinator,
+                      webView.navigationDelegate === coordinator,
+                      coordinator.loadedBaseURL == baseURL else { return }
                 UserDefaults.standard.set(Self.previewCacheGen, forKey: Self.previewCacheGenKey)
                 webView.load(request)
             }
@@ -649,6 +743,17 @@ private struct ForgeActionBar: View {
 
     private var phase: ForgeModulePhase { store.phase(for: module) }
 
+    private var usageWarning: String? {
+        switch module {
+        case .aim:
+            return "Sử dụng cách log 40%\nChờ game tải đến 40% → Kích hoạt Aim → Vào sảnh game → Tắt Aim."
+        case .shader, .chams:
+            return "Có nguy cơ bị khóa tài khoản.\nBật trước khi vào game."
+        default:
+            return nil
+        }
+    }
+
     var body: some View {
         VStack(spacing: 10) {
             if let err = store.errors[module] {
@@ -677,6 +782,23 @@ private struct ForgeActionBar: View {
                 .background(AppTheme.statusSuccess.opacity(0.12))
                 .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(AppTheme.statusSuccess.opacity(0.35), lineWidth: 1))
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+
+            if let warning = usageWarning {
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .accessibilityHidden(true)
+                    Text(warning)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .foregroundColor(Color(hex: 0xFFD166))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color(hex: 0xFFD166).opacity(0.28), lineWidth: 0.9))
+                .allowsHitTesting(false)
             }
 
             HStack(spacing: 10) {
@@ -987,6 +1109,37 @@ struct AimForgeTabView: View {
         variants[max(0, min(variants.count - 1, selectedIndex))]
     }
 
+    private var aimPreviewPayloadJSON: String {
+        let dict: [String: Any] = [
+            "mode": currentVariant.id,
+            "preset": currentVariant.id,
+            "anten": currentVariant.id != "goc" && antenEnabled,
+            "anten_level": antenLevel,
+            "compact": true
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: dict),
+              let str = String(data: data, encoding: .utf8) else {
+            return "{\"mode\":\"check\",\"preset\":\"check\",\"anten\":false,\"anten_level\":67,\"compact\":true}"
+        }
+        return str
+    }
+
+    private func selectVariant(_ index: Int, animated: Bool = false) {
+        guard variants.indices.contains(index), selectedIndex != index else { return }
+        let applySelection = {
+            if variants[index].id == "goc" {
+                antenEnabled = false
+            }
+            selectedIndex = index
+        }
+        if animated {
+            withAnimation(.spring(response: 0.25, dampingFraction: 0.8), applySelection)
+        } else {
+            applySelection()
+        }
+        Haptics.selection()
+    }
+
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
@@ -1000,24 +1153,30 @@ struct AimForgeTabView: View {
                             .tracking(1.4)
                             .foregroundColor(AppTheme.gamingTextSecondary)
 
-                        HStack(spacing: 12) {
-                            // Left: Silhouette + active variant name
+                        HStack(spacing: 10) {
+                            // Left: Live 3D Character Aim Hitbox Preview + active variant name
                             VStack(spacing: 8) {
-                                AimCharacterFigure(
-                                    variant: currentVariant.id,
-                                    antenEnabled: antenEnabled,
-                                    antenLevel: antenLevel
+                                Forge3DPreviewWebView(
+                                    baseURL: store.previewBaseURL,
+                                    viewKind: "aim",
+                                    payloadJSON: aimPreviewPayloadJSON
                                 )
-                                .frame(width: 118, height: 196)
+                                .frame(width: 132, height: 210)
+                                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                        .stroke(AppTheme.gamingBorderGradient, lineWidth: 1)
+                                )
+                                .shadow(color: Color.black.opacity(0.32), radius: 10, x: 0, y: 4)
 
                                 Text(currentVariant.label)
                                     .font(.system(size: 15, weight: .heavy, design: .rounded))
                                     .foregroundColor(.white)
                             }
-                            .frame(width: 124)
+                            .frame(width: 134)
 
                             // Middle: Vertical Track Slider + Right: 6 Step Labels
-                            HStack(spacing: 10) {
+                            HStack(spacing: 8) {
                                 GeometryReader { geo in
                                     let trackHeight = max(1, geo.size.height - 20)
                                     let fraction = CGFloat(selectedIndex) / CGFloat(variants.count - 1)
@@ -1045,10 +1204,7 @@ struct AimForgeTabView: View {
                                             .onChanged { value in
                                                 let clamped = max(0, min(trackHeight, value.location.y - 10))
                                                 let idx = Int(round((clamped / trackHeight) * CGFloat(variants.count - 1)))
-                                                if idx != selectedIndex {
-                                                    selectedIndex = idx
-                                                    Haptics.selection()
-                                                }
+                                                selectVariant(idx)
                                             }
                                     )
                                 }
@@ -1058,10 +1214,7 @@ struct AimForgeTabView: View {
                                     ForEach(Array(variants.enumerated()), id: \.offset) { idx, item in
                                         let active = idx == selectedIndex
                                         Button {
-                                            withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
-                                                selectedIndex = idx
-                                            }
-                                            Haptics.selection()
+                                            selectVariant(idx, animated: true)
                                         } label: {
                                             HStack {
                                                 Text(item.label)
@@ -1113,11 +1266,12 @@ struct AimForgeTabView: View {
                                 Text("Bật anten")
                                     .font(.system(size: 14, weight: .semibold))
                                     .foregroundColor(.white)
-                                Text(antenEnabled ? "đang bật" : "đang tắt")
+                                Text(currentVariant.id == "goc" ? "khóa ở Gốc" : (antenEnabled ? "đang bật" : "đang tắt"))
                                     .font(.system(size: 12.5))
                                     .foregroundColor(AppTheme.gamingTextSecondary)
                             }
                         }
+                        .disabled(currentVariant.id == "goc")
                         .tint(AppTheme.gamingBlue)
 
                         HStack(spacing: 6) {
@@ -1143,6 +1297,7 @@ struct AimForgeTabView: View {
                         .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(AppTheme.gamingBorder, lineWidth: 1))
                         .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
                         .opacity(antenEnabled ? 1.0 : 0.55)
+                        .disabled(currentVariant.id == "goc")
                     }
                 }
 
@@ -1180,7 +1335,7 @@ struct AimForgeTabView: View {
                     onGenerate: {
                         let opts: [String: Any] = [
                             "preset": currentVariant.id,
-                            "anten": antenEnabled,
+                            "anten": currentVariant.id != "goc" && antenEnabled,
                             "anten_level": antenLevel
                         ]
                         Task { await store.generate(module: .aim, options: opts, auth: authManager) }

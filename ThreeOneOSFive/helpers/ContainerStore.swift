@@ -166,6 +166,10 @@ enum ContainerStore {
                     exists = (try? WorseQueryHelper.withSandboxAccess(for: cleanCached) {
                         FileManager.default.fileExists(atPath: cleanCached)
                     }) ?? false
+                } else if shouldUseBadQuery {
+                    let h = grantContainerAccess(cleanCached)
+                    exists = FileManager.default.fileExists(atPath: cleanCached)
+                    if h >= 0 { bad_query_release(h) }
                 } else {
                     exists = FileManager.default.fileExists(atPath: cleanCached)
                 }
@@ -223,6 +227,22 @@ enum ContainerStore {
             return try resolveContainerWithWorseQuery(bundleID: bundleID)
         }
         if let path = resolveAppContainerPath(bundleID: bundleID, retainAccess: false) { return path }
+        if HotdogHelper.isOSSupported && !HotdogHelper.serviceRefused && HotdogHelper.identityProblem == nil {
+            if let children = HotdogHelper.listDirectory(at: "/private/var/mobile/Containers/Data/Application") {
+                for child in children {
+                    let clean = ContainerDiscoveryMerger.canonicalPath(child)
+                    guard isApplicationContainerPath(clean) else { continue }
+                    if let handle = try? HotdogHelper.acquireAccess(for: clean) {
+                        let evidence = readWorseQueryIdentity(clean)
+                        HotdogHelper.releaseAccess(handle: handle)
+                        if evidence.readable, evidence.identifier == bundleID {
+                            UserDefaults.standard.set(clean, forKey: "novax.resolved_container.\(bundleID)")
+                            return clean
+                        }
+                    }
+                }
+            }
+        }
         throw PatchPackageError.targetAppUnavailable(bundleID)
     }
 
@@ -629,7 +649,7 @@ enum ContainerStore {
             cursor = end &+ 1
         }
         if highStart > 1 {
-            let lowEnd = min(highStart - 1, 2_000_000)
+            let lowEnd = highStart - 1
             var lowCursor: UInt64 = 1
             while lowCursor <= lowEnd {
                 let end = min(lowEnd, lowCursor + chunkSize - 1)

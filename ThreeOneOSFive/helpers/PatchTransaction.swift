@@ -1971,7 +1971,11 @@ enum DevicePatchService {
                     throw WorseQueryError.appGroupUnavailable
                 }
                 let handle = ContainerStore.grantContainerAccess(path)
-                if handle >= 0 { handles.append(handle) }
+                if handle >= 0 {
+                    handles.append(handle)
+                } else if !KernelExploit.hasSandboxAccess() && HotdogHelper.isAvailable {
+                    handles.append(try HotdogHelper.acquireAccess(for: path))
+                }
             }
             let canonicalRoot = PatchPathValidator.canonicalFileURL(URL(fileURLWithPath: path, isDirectory: true))
             roots[bundleID] = canonicalRoot
@@ -1992,6 +1996,17 @@ enum DevicePatchService {
                 }
             } else if WorseQueryHelper.isAvailable {
                 if let handle = try? WorseQueryHelper.acquireExactDirectoryAccess(for: dirPath), handle >= 0 {
+                    handleLock.lock()
+                    handles.append(handle)
+                    handleLock.unlock()
+                }
+            } else if !KernelExploit.hasSandboxAccess() && HotdogHelper.isAvailable {
+                let legacyHandle = ContainerStore.grantContainerAccess(dirPath)
+                if legacyHandle >= 0 {
+                    handleLock.lock()
+                    handles.append(legacyHandle)
+                    handleLock.unlock()
+                } else if let handle = try? HotdogHelper.acquireExactDirectoryAccess(for: dirPath), handle >= 0 {
                     handleLock.lock()
                     handles.append(handle)
                     handleLock.unlock()
