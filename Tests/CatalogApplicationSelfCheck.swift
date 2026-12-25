@@ -29,8 +29,12 @@ enum WorseQueryHelper {
     static func acquireAccess(for path: String) throws -> Int64 { throw CatalogCheckError.failed("device grant must not be used") }
     static func acquireExactDirectoryAccess(for directoryPath: String, createDir: Bool = false) throws -> Int64 { throw CatalogCheckError.failed("device grant must not be used") }
 }
+enum KernelExploit {
+    static func hasSandboxAccess() -> Bool { false }
+}
 enum HotdogHelper {
     static let isOSSupported = false
+    static let isAvailable = false
     static func acquireAccess(for path: String) throws -> Int64 { throw CatalogCheckError.failed("device grant must not be used") }
     static func acquireExactDirectoryAccess(for directoryPath: String, createDir: Bool = false) throws -> Int64 { throw CatalogCheckError.failed("device grant must not be used") }
 }

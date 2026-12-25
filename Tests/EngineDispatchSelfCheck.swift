@@ -54,8 +54,15 @@ enum WorseQueryHelper {
 }
 enum HotdogHelper {
     static let isOSSupported = false
+    static let identityProblem: String? = nil
+    static let serviceRefused = false
     static func isScopeSupported(for path: String) -> Bool { false }
+    static func listDirectory(at path: String) -> [String]? { nil }
     static func acquireAccess(for path: String) throws -> Int64 { 0 }
+    static func releaseAccess(handle: Int64) {}
+}
+func readWorseQueryIdentity(_ path: String) -> (identifier: String?, readable: Bool, diagnostics: [String]) {
+    (nil, false, [])
 }
 func MCMActivateContainerPath(_ cls: Int, _ id: String, _ group: Bool, _ error: inout NSString?) -> String? {
     precondition(cls == 2 && !group)
@@ -67,6 +74,7 @@ func containerPathForBundleID(_ id: String) -> String? { Calls.events.append("LS
 func bad_query(_ path: inout [Int8], _ extended: Bool, _ group: String?, _ create: Bool) -> Int64 {
     Calls.events.append("bad_query"); return 77
 }
+func bad_query_release(_ handle: Int64) {}
 func log(_ text: String) {}
 
 @main struct EngineDispatchSelfCheck {

@@ -30,8 +30,12 @@ enum WorseQueryHelper {
         fatalError("native access is not used by filesystem fixtures")
     }
 }
+enum KernelExploit {
+    static func hasSandboxAccess() -> Bool { false }
+}
 enum HotdogHelper {
     static let isOSSupported = false
+    static let isAvailable = false
     static func acquireAccess(for path: String) throws -> Int64 {
         fatalError("native access is not used by filesystem fixtures")
     }
